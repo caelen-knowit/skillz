@@ -310,6 +310,49 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_verify(args: argparse.Namespace) -> int:
+    root = Path(args.root)
+    problems = []
+    try:
+        for entry in version_files(root):
+            try:
+                found = _walk(json.loads((root / entry["path"]).read_text()), entry["field"].split("."))
+            except (OSError, ValueError, Stop) as exc:
+                problems.append(f"{entry['path']}: cannot read {entry['field']}: {exc}")
+                continue
+            if found != args.version:
+                problems.append(f"{entry['path']}: {entry['field']} is {found!r}, expected {args.version!r}")
+        try:
+            changelog = (root / "CHANGELOG.md").read_text()
+        except OSError:
+            changelog = ""
+        if not re.search(r"(?m)^## \[%s\] - " % re.escape(args.version), changelog):
+            problems.append(f"CHANGELOG.md has no entry for {args.version}")
+        if tag_exists(root, f"v{args.version}"):
+            problems.append(f"tag v{args.version} already exists")
+    except Stop as stop:
+        problems.append(str(stop))
+    if problems:
+        print("\n".join(problems))
+        return VERIFY_FAILED
+    return 0
+
+
+def cmd_notes(args: argparse.Namespace) -> int:
+    root = Path(args.root)
+    try:
+        entry = extract_entry((root / "CHANGELOG.md").read_text(), args.version)
+        body = (read_template(root, "release-notes.md")
+                .replace("{{entry}}", entry.rstrip("\n"))
+                .replace("{{version}}", args.version)
+                .replace("{{repo}}", args.repo))
+    except (Stop, OSError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    sys.stdout.write(body)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -332,6 +375,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--date")
     p.add_argument("--repo-url")
     p.set_defaults(func=cmd_prepare)
+
+    p = sub.add_parser("verify")
+    common(p)
+    p.add_argument("--version", required=True)
+    p.set_defaults(func=cmd_verify)
+
+    p = sub.add_parser("notes")
+    common(p)
+    p.add_argument("--version", required=True)
+    p.add_argument("--repo", required=True)
+    p.set_defaults(func=cmd_notes)
 
     args = parser.parse_args(argv)
     return args.func(args)

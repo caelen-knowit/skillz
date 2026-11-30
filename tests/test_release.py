@@ -384,5 +384,74 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(kv(out.read_text()), {"version": "0.1.1", "previous": "v0.1.0"})
 
 
+RELEASED = CHANGELOG.replace("## [0.1.0] - 2026-01-01", "## [0.2.0] - 2026-02-03\n\nNew stuff.\n\n### Fixed\n\n- A fix (#3)\n\n## [0.1.0] - 2026-01-01")
+
+
+def released_repo(case: unittest.TestCase, version_in_file: str = "0.2.0", changelog: str = RELEASED) -> Path:
+    root = new_repo(case)
+    with_release_files(root, changelog=changelog)
+    (root / "plugin.json").write_text(json.dumps({"version": version_in_file}))
+    return root
+
+
+class VerifyTest(unittest.TestCase):
+    def verify(self, root: Path, version: str = "0.2.0") -> subprocess.CompletedProcess:
+        return run(root, "verify", "--version", version)
+
+    def test_all_matching_passes(self) -> None:
+        res = self.verify(released_repo(self))
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_mismatched_version_file_fails_with_reason(self) -> None:
+        res = self.verify(released_repo(self, version_in_file="0.1.0"))
+        self.assertEqual(res.returncode, 11)
+        self.assertIn("plugin.json", res.stdout)
+        self.assertIn("0.1.0", res.stdout)
+
+    def test_missing_changelog_entry_fails(self) -> None:
+        res = self.verify(released_repo(self, changelog=CHANGELOG))
+        self.assertEqual(res.returncode, 11)
+        self.assertIn("CHANGELOG.md", res.stdout)
+
+    def test_existing_tag_fails(self) -> None:
+        root = released_repo(self)
+        git(root, "tag", "v0.2.0")
+        res = self.verify(root)
+        self.assertEqual(res.returncode, 11)
+        self.assertIn("v0.2.0 already exists", res.stdout)
+
+
+class NotesTest(unittest.TestCase):
+    def notes(self, root: Path) -> str:
+        res = run(root, "notes", "--version", "0.2.0", "--repo", "o/r")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        return res.stdout
+
+    def test_body_is_the_merged_entry_plus_commands_and_link(self) -> None:
+        body = self.notes(released_repo(self))
+        self.assertIn("## [0.2.0] - 2026-02-03", body)
+        self.assertIn("- A fix (#3)", body)
+        self.assertNotIn("0.1.0] - 2026", body)
+        self.assertNotIn("[0.1.0]: https", body)
+        for cmd in ("/plugin marketplace add caelen-knowit/skillz", "/plugin install ai@skillz",
+                    "/plugin marketplace update skillz"):
+            self.assertIn(cmd, body)
+        self.assertIn("https://github.com/o/r/blob/v0.2.0/CHANGELOG.md", body)
+
+    def test_edits_in_changelog_carry_over(self) -> None:
+        body = self.notes(released_repo(self, changelog=RELEASED.replace("New stuff.", "Edited by a human.")))
+        self.assertIn("Edited by a human.", body)
+
+    def test_entry_at_the_bottom_stops_before_the_links(self) -> None:
+        changelog = CHANGELOG.replace("0.1.0", "0.2.0")
+        body = self.notes(released_repo(self, changelog=changelog))
+        self.assertNotIn("[0.2.0]: https", body)
+
+    def test_missing_entry_is_an_error(self) -> None:
+        res = run(released_repo(self, changelog=CHANGELOG), "notes", "--version", "0.2.0", "--repo", "o/r")
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("0.2.0", res.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

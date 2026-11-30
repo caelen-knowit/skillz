@@ -53,5 +53,113 @@ class VersionFilesTest(unittest.TestCase):
         self.assertNotIn('"version"', market)
 
 
+class ReleaseWorkflowTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.path = LIVE if LIVE.exists() else DRAFT
+        self.raw = self.path.read_text()
+        self.text = "\n".join(_clean(self.raw))
+        self.prepare = self.job("prepare")
+        self.release = self.job("release")
+
+    def job(self, name: str) -> str:
+        m = re.search(r"(?ms)^  %s:\n(.*?)(?=^  \w[\w-]*:\n|\Z)" % name, self.text)
+        self.assertIsNotNone(m, f"job {name} not found in {self.path}")
+        return m.group(1)
+
+    def test_script_exists(self) -> None:
+        self.assertTrue((RELEASE / "release.py").is_file())
+
+    def test_dispatch_has_bump_choice_with_auto_default(self) -> None:
+        m = re.search(r"(?ms)^    inputs:\n      bump:\n(.*?)(?=^  \w|\Z)", self.text.split("workflow_dispatch:", 1)[1])
+        self.assertIsNotNone(m)
+        block = m.group(1)
+        self.assertIn("type: choice", block)
+        self.assertEqual(re.findall(r"(?m)^\s+- (\w+)$", block), ["auto", "patch", "minor", "major"])
+        self.assertRegex(block, r"(?m)^\s+default: auto$")
+
+    def test_no_schedule_trigger(self) -> None:
+        self.assertNotRegex(self.text, r"(?m)^\s*schedule\s*:")
+        self.assertNotIn("cron", self.text)
+
+    def test_pull_request_trigger_is_closed_on_main_only(self) -> None:
+        self.assertRegex(self.text, r"(?ms)^  pull_request:\n    types: \[closed\]\n    branches: \[main\]")
+
+    def test_release_job_only_runs_for_a_merged_release_pr(self) -> None:
+        cond = re.search(r"(?ms)^    if: (.*?)(?=^    \w)", self.release).group(1)
+        for part in ("github.event_name == 'pull_request'", "github.event.pull_request.merged == true",
+                     "github.event.pull_request.base.ref == 'main'",
+                     "startsWith(github.event.pull_request.head.ref, 'chore/release-')",
+                     "startsWith(github.event.pull_request.title, 'chore(release): ')",
+                     "github.event.pull_request.user.type == 'Bot'"):
+            self.assertIn(part, cond)
+        self.assertIn("github.event_name == 'workflow_dispatch'", self.prepare)
+
+    def test_no_step_writes_to_main(self) -> None:
+        pushes = re.findall(r"(?m)^.*\bgit push\b.*$", self.text)
+        self.assertEqual(len(pushes), 1)
+        self.assertIn("chore/release-", pushes[0])
+        self.assertNotRegex(pushes[0], r"\bmain\b")
+        self.assertNotIn("git push", self.release)
+        self.assertIn("if: github.ref_name != 'main'", self.prepare)
+
+    def test_permissions_are_minimal(self) -> None:
+        self.assertRegex(self.text, r"(?m)^permissions: \{\}$")
+        self.assertRegex(self.prepare, r"(?m)^    permissions:\n      contents: read$")
+        self.assertRegex(self.release, r"(?m)^    permissions:\n      contents: write$")
+        self.assertRegex(self.text, r"(?m)^concurrency: release$")
+
+    def test_pr_is_created_with_the_app_token_from_the_release_branch(self) -> None:
+        self.assertIn("actions/create-github-app-token@", self.prepare)
+        self.assertIn("app-id: ${{ vars.RELEASE_APP_ID }}", self.prepare)
+        self.assertIn("private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}", self.prepare)
+        step = self.prepare[self.prepare.index("gh pr create") - 1500:]
+        self.assertIn("GH_TOKEN: ${{ steps.app-token.outputs.token }}", step)
+        self.assertNotIn("GITHUB_TOKEN", self.prepare)
+        self.assertRegex(self.prepare, r'gh pr create .*--title "chore\(release\): \$VERSION"')
+        self.assertIn("--head \"chore/release-$VERSION\"", self.prepare)
+        self.assertIn("[bot]", self.prepare)
+
+    def test_release_creates_tag_and_release_on_the_merge_commit(self) -> None:
+        self.assertIn("ref: ${{ github.event.pull_request.merge_commit_sha }}", self.release)
+        self.assertRegex(
+            self.release,
+            r'gh release create "v\$V" --target "\$SHA" --title "v\$V" --notes-file "\$RUNNER_TEMP/notes\.md"')
+        self.assertIn("GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}", self.release)
+        self.assertIn("release.py notes", self.release)
+
+    def test_full_check_runs_before_push_and_before_tag(self) -> None:
+        p = self.prepare
+        order = [p.index("release.py plan"), p.index("release.py prepare"), p.index("unittest discover"),
+                 p.index("create-github-app-token"), p.index("git push"), p.index("gh pr create")]
+        self.assertEqual(order, sorted(order))
+        r = self.release
+        order = [r.index("release.py verify"), r.index("unittest discover"), r.index("gh release create")]
+        self.assertEqual(order, sorted(order))
+
+    def test_stops_write_reason_to_step_summary(self) -> None:
+        self.assertGreaterEqual(self.prepare.count("$GITHUB_STEP_SUMMARY"), 3)
+        self.assertGreaterEqual(self.release.count("$GITHUB_STEP_SUMMARY"), 2)
+
+    def test_every_action_is_pinned_to_a_sha_with_a_version_comment(self) -> None:
+        uses = re.findall(r"(?m)^\s*(?:-\s+)?uses:.*$", self.raw)
+        self.assertGreaterEqual(len(uses), 3)
+        for line in uses:
+            self.assertRegex(line, r"uses: [\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
+
+    def test_untrusted_text_goes_through_env_not_into_scripts(self) -> None:
+        for run in re.findall(r"(?ms)^\s+run: \|\n(.*?)(?=^\s+\w[\w-]*:|\Z)", self.text):
+            self.assertNotIn("github.event.pull_request.title", run)
+            self.assertNotIn("inputs.bump", run)
+
+    def test_templates_hold_the_install_commands(self) -> None:
+        notes = (RELEASE / "release-notes.md").read_text()
+        for cmd in ("/plugin marketplace add caelen-knowit/skillz", "/plugin install ai@skillz",
+                    "/plugin marketplace update skillz", "{{entry}}", "{{version}}", "{{repo}}"):
+            self.assertIn(cmd, notes)
+        entry = (RELEASE / "changelog-entry.md").read_text()
+        for ph in ("{{version}}", "{{date}}", "{{sections}}"):
+            self.assertIn(ph, entry)
+
+
 if __name__ == "__main__":
     unittest.main()

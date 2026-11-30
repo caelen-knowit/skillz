@@ -22,4 +22,5 @@ Read by `/ai:release`. This repo releases through a workflow: a maintainer runs 
 - **Changelog:** `CHANGELOG.md`, Keep a Changelog format. The release workflow generates the entry from the squash-merged PR titles, using `.github/release/changelog-entry.md`; feature PRs do not edit it.
 - **Tag:** `v<version>` on the release PR's merge commit, created by the workflow (`.github/workflows/release.yml`) when that PR merges.
 - **GitHub release:** title `v<version>`; notes come from `.github/release/release-notes.md`: the version's entry from the merged `CHANGELOG.md`, the install or upgrade commands (`/plugin marketplace add caelen-knowit/skillz`, `/plugin install ai@skillz`), and a link to `CHANGELOG.md` at the tag.
+- **Until #14 lands:** release this repo with the workflow, not by preparing the release PR with `/ai:release`.
 - **Not part of a release:** the per-skill versions in `PROVENANCE.json`. A PR that changes what a skill does bumps that skill's version itself.

@@ -81,7 +81,7 @@ BUILD finds out of scope is filed as a `needs-triage` issue and the run carries 
 isn't ready still stops as an `uncertain` checkpoint. Later slices don't wait for the slice they
 depend on to be merged: they are stacked on it (see Stacked PRs).
 
-The version is bumped only by `/ai:release`, never in a ticket's PR.
+The version is bumped only by the release PR the workflow opens (see [contributing](contributing.md#releases)), never in a ticket's PR.
 
 ## `/ai:implement`: a ticket to the end
 
@@ -270,7 +270,7 @@ decisions 4 without a human, 2 with; 75 min (plan 10, build 45, verify 8, review
 At any time: `/ai:next` for what to do next across the project (it reads the phase statuses),
 `/ai:debug` to find a root cause of failing CI or a production problem before changing code, and
 `/ai:review <PR#>` for an independent code review of any PR or branch (the spec review runs on
-the ticket's own review). Now and then: `/ai:release` to cut a version (it also lists the `keep_current` docs not touched since the last tag, and never blocks on them). `/ai:setup` configures a
+the ticket's own review). Now and then: run the release workflow to cut a version (see [contributing](contributing.md#releases)). `/ai:setup` configures a
 project. A dead-code sweep is a normal `chore` ticket.
 
 ## Ticket-driven, not spec-driven

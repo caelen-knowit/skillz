@@ -3,7 +3,7 @@
 version files and builds the release notes. The release workflow is a thin shell around it.
 
 Usage (all subcommands take --root, default: the current directory):
-  release.py plan --bump auto|patch|minor|major [--github-output FILE]
+  release.py plan --bump auto|patch|minor|major [--entry-out FILE] [--date D] [--github-output FILE]
   release.py prepare --version X --previous vY [--date D] [--repo-url U]
   release.py verify --version X
   release.py notes --version X --repo owner/name
@@ -14,9 +14,11 @@ Exit codes: 0 ok, 10 nothing to release (plan stops, reason on stdout, no change
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -120,6 +122,137 @@ def remote_branch_exists(root: Path, branch: str) -> bool:
     return bool(res.stdout.strip())
 
 
+RELEASE_DIR = ".github/release"
+LINK = re.compile(r"^\[[^\]]+\]: \S")
+
+
+def release_file(root: Path, name: str) -> Path:
+    return root / RELEASE_DIR / name
+
+
+def today() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def _walk(data, segments: list[str]):
+    cur = data
+    for seg in segments:
+        try:
+            cur = cur[int(seg)] if isinstance(cur, list) else cur[seg]
+        except (KeyError, IndexError, ValueError, TypeError):
+            raise Stop(f"field {'.'.join(segments)} not found") from None
+    return cur
+
+
+def bump_file(text: str, field: str, previous: str, new: str) -> str:
+    """Return `text` with the string at dotted `field` changed from `previous` to `new`.
+
+    Only that value is replaced in the text, so formatting stays. The result is re-parsed and
+    must differ from the original in that one field only; else Stop (nothing is written)."""
+    segments = field.split(".")
+    data = json.loads(text)
+    current = _walk(data, segments)
+    if current != previous:
+        raise Stop(f"field {field} is {current!r}, expected {previous!r}")
+    expected = json.loads(text)
+    parent = _walk(expected, segments[:-1])
+    parent[int(segments[-1]) if isinstance(parent, list) else segments[-1]] = new
+    pattern = re.compile(r'("%s"\s*:\s*)"%s"' % (re.escape(segments[-1]), re.escape(previous)))
+    for m in pattern.finditer(text):
+        candidate = text[: m.start()] + m.group(1) + json.dumps(new) + text[m.end():]
+        try:
+            if json.loads(candidate) == expected:
+                return candidate
+        except ValueError:
+            continue
+    raise Stop(f"could not change only field {field} in the text")
+
+
+def render_entry(commits: list[dict], version: str, date: str, template: str) -> str:
+    def line(c: dict) -> str:
+        scope = f"**{c['scope']}:** " if c["scope"] else ""
+        mark = "**BREAKING** " if c["breaking"] else ""
+        pr = f" (#{c['pr']})" if c["pr"] else ""
+        return f"- {mark}{scope}{c['text']}{pr}"
+
+    ordered = list(reversed(commits))
+    groups = [
+        ("Added", [c for c in ordered if c["type"] == "feat" and not c["breaking"]]),
+        ("Fixed", [c for c in ordered if c["type"] == "fix" and not c["breaking"]]),
+        ("Changed", [c for c in ordered if c["breaking"]]
+         + [c for c in ordered if c["type"] == "perf" and not c["breaking"]]
+         + [c for c in ordered if c["type"] == "refactor" and not c["breaking"]]),
+    ]
+    sections = "\n\n".join(f"### {name}\n\n" + "\n".join(line(c) for c in items)
+                           for name, items in groups if items)
+    out = template.replace("{{version}}", version).replace("{{date}}", date).replace("{{sections}}", sections)
+    return out.rstrip("\n") + "\n"
+
+
+def insert_entry(changelog: str, entry: str) -> str:
+    m = re.search(r"(?m)^## \[", changelog)
+    if m:
+        at = m.start()
+    else:
+        lines = changelog.splitlines(keepends=True)
+        at = len(changelog)
+        for ln in reversed(lines):
+            if LINK.match(ln) or not ln.strip():
+                at -= len(ln)
+            else:
+                break
+    return changelog[:at].rstrip("\n") + "\n\n" + entry.rstrip("\n") + "\n\n" + changelog[at:].lstrip("\n")
+
+
+def insert_link(changelog: str, link: str) -> str:
+    lines = changelog.splitlines()
+    i = len(lines)
+    while i > 0 and (LINK.match(lines[i - 1]) or not lines[i - 1].strip()):
+        i -= 1
+    while i < len(lines) and not LINK.match(lines[i]):
+        i += 1
+    if i == len(lines):
+        return changelog.rstrip("\n") + "\n\n" + link + "\n"
+    return "\n".join(lines[:i] + [link] + lines[i:]) + "\n"
+
+
+def extract_entry(changelog: str, version: str) -> str:
+    m = re.search(r"(?m)^## \[%s\] - .*$" % re.escape(version), changelog)
+    if not m:
+        raise Stop(f"CHANGELOG.md has no entry for {version}")
+    rest = changelog[m.end():]
+    end = re.search(r"(?m)^## \[|^\[[^\]]+\]: \S", rest)
+    body = rest[: end.start()] if end else rest
+    return (m.group(0) + body).strip("\n") + "\n"
+
+
+def version_files(root: Path) -> list[dict]:
+    path = release_file(root, "version-files.json")
+    try:
+        entries = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        raise Stop(f"cannot read {RELEASE_DIR}/version-files.json: {exc}") from None
+    for e in entries:
+        if not isinstance(e, dict) or "path" not in e or "field" not in e:
+            raise Stop(f"{RELEASE_DIR}/version-files.json: every entry needs path and field")
+    return entries
+
+
+def read_template(root: Path, name: str) -> str:
+    try:
+        return release_file(root, name).read_text()
+    except OSError as exc:
+        raise Stop(f"cannot read {RELEASE_DIR}/{name}: {exc}") from None
+
+
+def repo_url(root: Path) -> str:
+    res = git(root, "remote", "get-url", "origin", check=False)
+    m = re.search(r"github\.com[:/](.+?)(?:\.git)?$", res.stdout.strip())
+    if not m:
+        raise Stop("cannot work out the repository URL: pass --repo-url")
+    return f"https://github.com/{m[1]}"
+
+
 def cmd_plan(args: argparse.Namespace) -> int:
     root = Path(args.root)
     try:
@@ -133,6 +266,9 @@ def cmd_plan(args: argparse.Namespace) -> int:
             raise Stop(f"tag v{version} already exists")
         if remote_branch_exists(root, f"chore/release-{version}"):
             raise Stop(f"branch chore/release-{version} already exists on origin")
+        if args.entry_out:
+            entry = render_entry(commits, version, args.date or today(), read_template(root, "changelog-entry.md"))
+            Path(args.entry_out).write_text(entry)
     except Stop as stop:
         print(stop)
         return STOP
@@ -141,6 +277,36 @@ def cmd_plan(args: argparse.Namespace) -> int:
     if args.github_output:
         with open(args.github_output, "a") as fh:
             fh.write(lines)
+    return 0
+
+
+def cmd_prepare(args: argparse.Namespace) -> int:
+    root = Path(args.root)
+    try:
+        previous = args.previous.lstrip("v")
+        parse_version(args.version)
+        parse_version(previous)
+        writes: dict[Path, str] = {}
+        for entry in version_files(root):
+            path = root / entry["path"]
+            try:
+                text = path.read_text()
+                writes[path] = bump_file(text, entry["field"], previous, args.version)
+            except (OSError, ValueError) as exc:
+                raise Stop(f"{entry['path']}: {exc}") from None
+        commits = commits_since(root, f"v{previous}")
+        entry_text = render_entry(commits, args.version, args.date or today(),
+                                  read_template(root, "changelog-entry.md"))
+        url = args.repo_url or repo_url(root)
+        changelog_path = root / "CHANGELOG.md"
+        changelog = insert_entry(changelog_path.read_text(), entry_text)
+        changelog = insert_link(changelog, f"[{args.version}]: {url}/compare/v{previous}...v{args.version}")
+        writes[changelog_path] = changelog
+    except (Stop, OSError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    for path, text in writes.items():
+        path.write_text(text)
     return 0
 
 
@@ -154,8 +320,18 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("plan")
     common(p)
     p.add_argument("--bump", choices=["auto", "patch", "minor", "major"], default="auto")
+    p.add_argument("--entry-out")
+    p.add_argument("--date")
     p.add_argument("--github-output")
     p.set_defaults(func=cmd_plan)
+
+    p = sub.add_parser("prepare")
+    common(p)
+    p.add_argument("--version", required=True)
+    p.add_argument("--previous", required=True)
+    p.add_argument("--date")
+    p.add_argument("--repo-url")
+    p.set_defaults(func=cmd_prepare)
 
     args = parser.parse_args(argv)
     return args.func(args)

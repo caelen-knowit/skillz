@@ -38,5 +38,20 @@ class ChangelogTest(unittest.TestCase):
         )
 
 
+class VersionFilesTest(unittest.TestCase):
+    def test_lists_plugin_json_and_it_has_a_version(self) -> None:
+        entries = json.loads((RELEASE / "version-files.json").read_text())
+        self.assertIn({"path": "plugins/ai/.claude-plugin/plugin.json", "field": "version"}, entries)
+        for e in entries:
+            data = json.loads((ROOT / e["path"]).read_text())
+            for seg in e["field"].split("."):
+                data = data[int(seg)] if isinstance(data, list) else data[seg]
+            self.assertRegex(data, r"^\d+\.\d+\.\d+$")
+
+    def test_marketplace_json_has_no_version(self) -> None:
+        market = (ROOT / ".claude-plugin/marketplace.json").read_text()
+        self.assertNotIn('"version"', market)
+
+
 if __name__ == "__main__":
     unittest.main()

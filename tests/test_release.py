@@ -2,7 +2,10 @@
 Seams: the CLI (plan, prepare, verify, notes) as a subprocess, plus a few pure helpers. No network:
 `origin` is absent or a local bare repository."""
 
+import importlib.util
 import json
+import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -11,6 +14,11 @@ from pathlib import Path
 from support import make_tmp
 
 SCRIPT = Path(__file__).resolve().parents[1] / ".github/release/release.py"
+REPO = SCRIPT.parents[2]
+spec = importlib.util.spec_from_file_location("release", SCRIPT)
+release = importlib.util.module_from_spec(spec)
+if SCRIPT.exists():
+    spec.loader.exec_module(release)
 GIT = ["git", "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
        "-c", "tag.gpgsign=false"]
 
@@ -40,6 +48,191 @@ def run(root: Path, *args: str) -> subprocess.CompletedProcess:
 
 def kv(out: str) -> dict[str, str]:
     return dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+
+
+REPO_URL = "https://github.com/o/r"
+
+CHANGELOG = """# Changelog
+
+Preamble.
+
+## [0.1.0] - 2026-01-01
+
+First.
+
+### Added
+
+- Thing.
+
+[0.1.0]: https://github.com/o/r/releases/tag/v0.1.0
+"""
+
+
+def with_release_files(root: Path, files: list[dict] | None = None, changelog: str | None = None) -> None:
+    """Copy the real templates into the repo and write version files, as the workflow checkout has them."""
+    dest = root / ".github/release"
+    dest.mkdir(parents=True)
+    for name in ("changelog-entry.md", "release-notes.md"):
+        if (REPO / ".github/release" / name).exists():
+            shutil.copy(REPO / ".github/release" / name, dest / name)
+    files = files if files is not None else [{"path": "plugin.json", "field": "version"}]
+    (dest / "version-files.json").write_text(json.dumps(files))
+    if not (root / "plugin.json").exists():
+        (root / "plugin.json").write_text('{\n  "name": "x",\n  "version": "0.1.0",\n  "keywords": ["a"]\n}\n')
+    (root / "CHANGELOG.md").write_text(changelog if changelog is not None else CHANGELOG)
+
+
+def prepare(root: Path, version: str = "0.2.0", previous: str = "v0.1.0", date: str = "2026-02-03"):
+    return run(root, "prepare", "--version", version, "--previous", previous, "--date", date,
+               "--repo-url", REPO_URL)
+
+
+class BumpFilesTest(unittest.TestCase):
+    def test_bumps_the_listed_file_and_keeps_formatting(self) -> None:
+        text = '{\n  "name": "x",\n    "version":   "0.1.0",\n  "keywords": ["a"]\n}\n'
+        out = release.bump_file(text, "version", "0.1.0", "0.2.0")
+        self.assertEqual(out, text.replace("0.1.0", "0.2.0"))
+
+    def test_bumps_a_nested_field(self) -> None:
+        text = '{"metadata": {"version": "0.1.0"}, "version": "0.1.0"}'
+        out = release.bump_file(text, "metadata.version", "0.1.0", "0.2.0")
+        self.assertEqual(json.loads(out), {"metadata": {"version": "0.2.0"}, "version": "0.1.0"})
+
+    def test_bumps_a_list_index_field(self) -> None:
+        text = '{"plugins": [{"version": "0.1.0"}, {"version": "0.1.0"}]}'
+        out = release.bump_file(text, "plugins.1.version", "0.1.0", "0.2.0")
+        self.assertEqual(json.loads(out), {"plugins": [{"version": "0.1.0"}, {"version": "0.2.0"}]})
+
+    def test_aborts_when_the_field_is_missing(self) -> None:
+        with self.assertRaises(release.Stop) as ctx:
+            release.bump_file('{"name": "x"}', "version", "0.1.0", "0.2.0")
+        self.assertIn("version", str(ctx.exception))
+
+    def test_aborts_when_the_field_is_not_the_previous_version(self) -> None:
+        with self.assertRaises(release.Stop) as ctx:
+            release.bump_file('{"version": "0.0.9"}', "version", "0.1.0", "0.2.0")
+        self.assertIn("0.0.9", str(ctx.exception))
+
+    def test_aborts_without_writing_when_one_file_cannot_be_bumped(self) -> None:
+        root = new_repo(self)
+        with_release_files(root, [{"path": "a.json", "field": "version"}, {"path": "plugin.json", "field": "nope"}])
+        (root / "a.json").write_text('{"version": "0.1.0"}')
+        names = ("a.json", "plugin.json", "CHANGELOG.md")
+        before = [(root / n).read_text() for n in names]
+        commit(root, "feat: x (#2)")
+        res = prepare(root)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertEqual(before, [(root / n).read_text() for n in names])
+
+    def test_added_manifest_is_bumped_without_code_change(self) -> None:
+        root = new_repo(self)
+        with_release_files(root, [{"path": "plugin.json", "field": "version"},
+                                  {"path": "market/m.json", "field": "plugins.0.version"}])
+        (root / "market").mkdir()
+        (root / "market/m.json").write_text('{"plugins": [{"name": "ai", "version": "0.1.0"}]}')
+        commit(root, "feat: x (#2)")
+        res = prepare(root)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(json.loads((root / "plugin.json").read_text())["version"], "0.2.0")
+        self.assertEqual(json.loads((root / "market/m.json").read_text())["plugins"][0]["version"], "0.2.0")
+
+
+class EntryTest(unittest.TestCase):
+    def entry(self, *subjects: str, template: str | None = None) -> str:
+        root = new_repo(self)
+        with_release_files(root)
+        if template is not None:
+            (root / ".github/release/changelog-entry.md").write_text(template)
+        for s in subjects:
+            commit(root, *s.split("||"))
+        res = prepare(root)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        text = (root / "CHANGELOG.md").read_text()
+        return text[text.index("## [0.2.0]"): text.index("## [0.1.0]")]
+
+    def test_groups_added_fixed_changed_in_order(self) -> None:
+        out = self.entry("refactor: tidy (#4)", "fix: bug (#3)", "feat: new (#2)", "perf: fast (#5)")
+        self.assertEqual(re.findall(r"(?m)^### (.*)$", out), ["Added", "Fixed", "Changed"])
+        self.assertLess(out.index("fast"), out.index("tidy"))
+
+    def test_line_has_scope_and_pr_number(self) -> None:
+        out = self.entry("feat(plan): new thing (#12)", "fix: no scope here (#13)")
+        self.assertIn("- **plan:** new thing (#12)", out)
+        self.assertIn("- no scope here (#13)", out)
+
+    def test_breaking_is_first_in_changed_and_marked(self) -> None:
+        out = self.entry("refactor: tidy (#4)", "feat(x)!: new shape (#5)",
+                         "docs: big||BREAKING CHANGE: docs moved")
+        self.assertIn("- **BREAKING** **x:** new shape (#5)", out)
+        self.assertIn("- **BREAKING** big", out)
+        self.assertLess(out.index("big"), out.index("tidy"))
+
+    def test_chore_test_ci_docs_are_dropped(self) -> None:
+        out = self.entry("feat: keep (#2)", "chore: a1 (#3)", "test: b1 (#4)", "ci: c1 (#5)", "docs: d1 (#6)",
+                         "build: e1 (#7)")
+        for dropped in ("a1", "b1", "c1", "d1", "e1"):
+            self.assertNotIn(dropped, out)
+        self.assertEqual(len(re.findall(r"(?m)^- ", out)), 1)
+
+    def test_empty_groups_are_omitted(self) -> None:
+        out = self.entry("fix: only (#2)")
+        self.assertNotIn("### Added", out)
+        self.assertNotIn("### Changed", out)
+        self.assertIn("### Fixed", out)
+
+    def test_uses_the_template_file(self) -> None:
+        out = self.entry("fix: a (#2)", template="## [{{version}}] - {{date}}\n\nCUSTOM\n\n{{sections}}\n")
+        self.assertIn("CUSTOM", out)
+
+    def test_date_format(self) -> None:
+        self.assertIn("## [0.2.0] - 2026-02-03", self.entry("fix: a (#2)"))
+
+    def test_plan_writes_the_entry_to_a_file(self) -> None:
+        root = new_repo(self)
+        with_release_files(root)
+        commit(root, "feat: new (#2)")
+        out = make_tmp(self) / "entry.md"
+        res = run(root, "plan", "--bump", "auto", "--entry-out", str(out), "--date", "2026-02-03")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("## [0.2.0] - 2026-02-03", out.read_text())
+        self.assertIn("- new (#2)", out.read_text())
+
+
+class InsertTest(unittest.TestCase):
+    def test_entry_goes_above_the_latest_and_link_above_the_links(self) -> None:
+        root = new_repo(self)
+        with_release_files(root)
+        commit(root, "feat: new (#2)")
+        self.assertEqual(prepare(root).returncode, 0)
+        text = (root / "CHANGELOG.md").read_text()
+        self.assertLess(text.index("Preamble."), text.index("## [0.2.0]"))
+        self.assertLess(text.index("## [0.2.0]"), text.index("## [0.1.0]"))
+        self.assertIn(f"\n[0.2.0]: {REPO_URL}/compare/v0.1.0...v0.2.0\n[0.1.0]: ", text)
+
+    def test_second_release_extends_an_existing_link_block(self) -> None:
+        root = new_repo(self)
+        with_release_files(root)
+        commit(root, "feat: new (#2)")
+        self.assertEqual(prepare(root).returncode, 0)
+        git(root, "add", "-A")
+        commit(root, "chore(release): 0.2.0 (#9)")
+        git(root, "tag", "v0.2.0")
+        commit(root, "fix: more (#3)")
+        res = prepare(root, "0.2.1", "v0.2.0")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        links = [ln for ln in (root / "CHANGELOG.md").read_text().splitlines() if re.match(r"^\[[^\]]+\]: ", ln)]
+        self.assertEqual([ln.split("]")[0] for ln in links], ["[0.2.1", "[0.2.0", "[0.1.0"])
+
+    def test_prepare_on_the_real_changelog_keeps_it_valid(self) -> None:
+        root = new_repo(self)
+        with_release_files(root, changelog=(REPO / "CHANGELOG.md").read_text())
+        commit(root, "feat: new (#2)")
+        self.assertEqual(prepare(root).returncode, 0)
+        text = (root / "CHANGELOG.md").read_text()
+        self.assertEqual(len(re.findall(r"(?m)^## \[", text)), 2)
+        self.assertEqual(len(re.findall(r"(?m)^\[\d+\.\d+\.\d+\]: ", text)), 2)
+        self.assertIn("compare/v0.1.0...v0.2.0", text)
+        self.assertNotIn("Unreleased", text)
 
 
 class BumpTest(unittest.TestCase):

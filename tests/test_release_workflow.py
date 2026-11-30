@@ -161,5 +161,35 @@ class ReleaseWorkflowTest(unittest.TestCase):
             self.assertIn(ph, entry)
 
 
+class DocsTest(unittest.TestCase):
+    def section(self, text: str, heading: str) -> str:
+        m = re.search(r"(?ms)^## %s\n(.*?)(?=^## |\Z)" % re.escape(heading), text)
+        self.assertIsNotNone(m, f"no '## {heading}' section")
+        return m.group(1)
+
+    def test_contributing_has_releases_section_linking_every_release_file(self) -> None:
+        text = (ROOT / "docs/contributing.md").read_text()
+        section = self.section(text, "Releases")
+        for name in ("release.py", "version-files.json", "changelog-entry.md", "release-notes.md"):
+            self.assertIn(f"(../.github/release/{name})", section)
+            self.assertTrue((RELEASE / name).is_file())
+        self.assertIn("release-workflow.yml.draft", section)
+        for word in ("bump", "auto", "squash", "RELEASE_APP_ID", "RELEASE_APP_PRIVATE_KEY"):
+            self.assertIn(word, section)
+
+    def test_contributing_has_no_unreleased_note(self) -> None:
+        text = (ROOT / "docs/contributing.md").read_text()
+        self.assertNotIn("Unreleased", text)
+        self.assertIn("Don't bump `version` in a feature or fix PR", text)
+
+    def test_agents_release_section_names_the_workflow_and_version_files(self) -> None:
+        text = (ROOT / "AGENTS.md").read_text()
+        section = self.section(text, "Release")
+        self.assertIn(".github/release/version-files.json", section)
+        self.assertIn("release.yml", section)
+        self.assertIn("chore(release)", section)
+        self.assertNotIn("Unreleased", text)
+
+
 if __name__ == "__main__":
     unittest.main()

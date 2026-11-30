@@ -86,12 +86,42 @@ claude --plugin-dir ~/code/skillz/plugins/ai   # try local changes in any projec
 python3 -m unittest discover -s tests               # the full check: hook, script, provenance and setup tests (fake gh)
 ```
 
-Changes go through PR review. Don't bump `version` in a feature or fix PR. A feature PR that
-changes what users type or see may add a short note under `## Unreleased` in `CHANGELOG.md`.
+Changes go through PR review. Don't bump `version` in a feature or fix PR, and don't edit
+`CHANGELOG.md` there: the release workflow does both (see Releases).
 
-## Release a new version
+## Releases
 
-Run `/ai:release` on an up-to-date `main`. It reads this repo's rules from the Release section of
-[AGENTS.md](../AGENTS.md), opens a `chore(release): <version>` PR, and after the merge offers
-the tag, the tag push and the GitHub release, each behind its own yes. Then update the installed
-plugin: `/plugin marketplace update skillz`, then update `ai` in `/plugin`.
+A maintainer starts a release on demand; nothing is pushed directly to `main` and nothing runs on a
+schedule. The flow has two stages in one workflow:
+
+1. **Run the workflow by hand** (Actions, "release", from `main`) with a `bump` input: `auto`
+   (default), `patch`, `minor` or `major`. It works out the version from the squash-merged PR
+   titles since the last `v*` tag, bumps the version files, writes a changelog entry, runs the
+   full check and opens a `chore(release): <version>` PR from `chore/release-<version>`, authored
+   by the release GitHub App. If nothing is releasable, the full check fails, the tag already
+   exists or a version file does not match, it changes nothing and says why in the run summary.
+2. **A human reviews and merges that PR.** Edit `CHANGELOG.md` in the PR if the entry needs it;
+   the merged entry becomes the release notes. On merge the workflow checks the result again,
+   tags `v<version>` on the merge commit and publishes the GitHub release.
+
+With `auto`, `fix` gives a patch, `feat` a minor, and a breaking change (`!` in the title or a
+`BREAKING CHANGE:` line in the body) a minor while the version is 0.x, a major from 1.0. `auto`
+never produces 1.0.0; choose `major` by hand for that. This reads `main`'s first-parent history, so
+it needs squash merge with the PR title as the commit subject (a repository setting).
+
+The pieces, all in `.github/release/`:
+
+- [release.py](../.github/release/release.py): the script (`plan`, `prepare`, `verify`, `notes`), tested in `tests/test_release.py`.
+- [version-files.json](../.github/release/version-files.json): the files that carry the version, as `{path, field}` entries (`field` is a dotted path such as `version` or `plugins.0.version`). Add a manifest here and the next release bumps it.
+- [changelog-entry.md](../.github/release/changelog-entry.md): the template of one changelog entry.
+- [release-notes.md](../.github/release/release-notes.md): the template of the GitHub release body (install and upgrade commands, link to the changelog).
+- `release-workflow.yml.draft`: the workflow. Agents may not write `.github/workflows/`, so a human moves it with `git mv .github/release/release-workflow.yml.draft .github/workflows/release.yml`.
+
+One-time setup by a human: create a GitHub App with Contents and Pull requests read and write,
+installed on this repo only; add the repository variable `RELEASE_APP_ID` and the secret
+`RELEASE_APP_PRIVATE_KEY`; move the workflow as above; require the `check` status on `main`.
+The App token (not `GITHUB_TOKEN`) opens the PR so that `check` runs on it.
+
+Publishing a tag and a release is not undone by reverting the PR: delete the release and the tag
+(`git push origin :refs/tags/v<version>`) by hand, then revert the release PR. Afterwards update
+the installed plugin: `/plugin marketplace update skillz`, then update `ai` in `/plugin`.

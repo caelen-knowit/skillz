@@ -343,9 +343,9 @@ def cmd_notes(args: argparse.Namespace) -> int:
     try:
         entry = extract_entry((root / "CHANGELOG.md").read_text(), args.version)
         body = (read_template(root, "release-notes.md")
-                .replace("{{entry}}", entry.rstrip("\n"))
                 .replace("{{version}}", args.version)
-                .replace("{{repo}}", args.repo))
+                .replace("{{repo}}", args.repo)
+                .replace("{{entry}}", entry.rstrip("\n")))
     except (Stop, OSError) as exc:
         print(exc, file=sys.stderr)
         return 1

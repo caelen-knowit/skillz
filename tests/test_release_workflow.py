@@ -106,7 +106,11 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertRegex(self.text, r"(?m)^permissions: \{\}$")
         self.assertRegex(self.prepare, r"(?m)^    permissions:\n      contents: read$")
         self.assertRegex(self.release, r"(?m)^    permissions:\n      contents: write$")
-        self.assertRegex(self.text, r"(?m)^concurrency: release$")
+
+    def test_concurrency_is_per_job_never_workflow_level(self) -> None:
+        self.assertNotRegex(self.text, r"(?m)^concurrency:")
+        for job in (self.prepare, self.release):
+            self.assertRegex(job, r"(?m)^    concurrency: release$")
 
     def test_pr_is_created_with_the_app_token_from_the_release_branch(self) -> None:
         self.assertIn("actions/create-github-app-token@", self.prepare)

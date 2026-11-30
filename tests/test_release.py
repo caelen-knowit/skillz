@@ -442,6 +442,11 @@ class NotesTest(unittest.TestCase):
         body = self.notes(released_repo(self, changelog=RELEASED.replace("New stuff.", "Edited by a human.")))
         self.assertIn("Edited by a human.", body)
 
+    def test_tokens_inside_the_entry_are_left_alone(self) -> None:
+        body = self.notes(released_repo(self, changelog=RELEASED.replace("New stuff.", "Mentions {{repo}} and {{version}}.")))
+        self.assertIn("Mentions {{repo}} and {{version}}.", body)
+        self.assertIn("https://github.com/o/r/blob/v0.2.0/CHANGELOG.md", body)
+
     def test_entry_at_the_bottom_stops_before_the_links(self) -> None:
         changelog = CHANGELOG.replace("0.1.0", "0.2.0")
         body = self.notes(released_repo(self, changelog=changelog))

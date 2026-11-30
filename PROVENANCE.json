@@ -1,0 +1,78 @@
+{
+  "skills": {
+    "build": {"origin": "original", "version": "0.4.0"},
+    "debug": {"origin": "original", "version": "0.2.0"},
+    "discuss": {
+      "origin": "adapted",
+      "version": "0.1.0",
+      "upstream": {
+        "repo": "https://github.com/mattpocock/skills",
+        "path": "skills/productivity/grilling/SKILL.md",
+        "ref": "d65391149dbb5fe76478e76fa8d5122b2aa5a70e",
+        "licence": "MIT"
+      }
+    },
+    "implement": {"origin": "original", "version": "0.2.0"},
+    "next": {"origin": "original", "version": "0.2.0"},
+    "plan": {"origin": "original", "version": "0.4.0"},
+    "release": {"origin": "original", "version": "0.3.0"},
+    "retro": {"origin": "original", "version": "0.3.0"},
+    "review": {"origin": "original", "version": "0.5.0"},
+    "setup": {"origin": "original", "version": "0.3.0"},
+    "ship": {"origin": "original", "version": "0.5.0"},
+    "spec": {"origin": "original", "version": "0.2.0"},
+    "test": {"origin": "original", "version": "0.4.0"}
+  },
+  "references": {
+    "references/issue-taxonomy.md": {
+      "origin": "copied",
+      "version": "1.0.0",
+      "upstream": {
+        "repo": "https://github.com/garrytan/gstack",
+        "path": "qa/references/issue-taxonomy.md",
+        "ref": "284214fd896f493471b1bb5e98bcdc899a87bcdb",
+        "licence": "MIT"
+      }
+    },
+    "references/testing.md": {
+      "origin": "adapted",
+      "version": "0.1.0",
+      "upstream": {
+        "repo": "https://github.com/mattpocock/skills",
+        "path": "skills/engineering/tdd",
+        "ref": "d65391149dbb5fe76478e76fa8d5122b2aa5a70e",
+        "licence": "MIT"
+      }
+    },
+    "references/diagnosing-bugs.md": {
+      "origin": "adapted",
+      "version": "0.1.0",
+      "upstream": {
+        "repo": "https://github.com/mattpocock/skills",
+        "path": "skills/engineering/diagnosing-bugs",
+        "ref": "d65391149dbb5fe76478e76fa8d5122b2aa5a70e",
+        "licence": "MIT"
+      }
+    },
+    "references/issue-tracker-github.md": {
+      "origin": "adapted",
+      "version": "0.1.0",
+      "upstream": {
+        "repo": "https://github.com/mattpocock/skills",
+        "path": "skills/engineering/setup-matt-pocock-skills/issue-tracker-github.md",
+        "ref": "d65391149dbb5fe76478e76fa8d5122b2aa5a70e",
+        "licence": "MIT"
+      }
+    },
+    "references/issue-tracker-local.md": {
+      "origin": "adapted",
+      "version": "0.1.0",
+      "upstream": {
+        "repo": "https://github.com/mattpocock/skills",
+        "path": "skills/engineering/setup-matt-pocock-skills/issue-tracker-local.md",
+        "ref": "d65391149dbb5fe76478e76fa8d5122b2aa5a70e",
+        "licence": "MIT"
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "preset": "supervised",
+  "tracker": "github",
+  "base_branch": "main",
+  "full_check": "python3 -m unittest discover -s tests",
+  "coverage_rule": "every new or changed script behaviour has a test in tests/",
+  "keep_current": [
+    "docs/commands.md",
+    "docs/way-of-working.md",
+    "CHANGELOG.md",
+    "PROVENANCE.json",
+    "README.md"
+  ]
+}

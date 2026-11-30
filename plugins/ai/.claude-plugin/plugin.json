@@ -1,0 +1,15 @@
+{
+  "name": "ai",
+  "version": "0.1.0",
+  "description": "AI way of working in seven SDLC phases: /ai:spec (DEFINE) drafts the ticket, /ai:plan (PLAN) readies and splits it and plans it, /ai:build (BUILD) builds it test first in its own worktree, /ai:test (VERIFY) proves each acceptance criterion, /ai:review (REVIEW) reviews code and spec with a security pass, /ai:ship (SHIP) opens the PR, marks it ready to merge and cleans up after the merge, /ai:retro (LEARN) runs a retro after the merge, saves it to the knowledge vault (or the ticket) and proposes improvements as issues. Run metrics and a Run stats line in the PR, raw logs deleted on clean-up. /ai:implement runs a ticket from its current phase to the end, stopping only at checkpoints and the preset's fixed stops; each phase sets the ticket's phase status. /ai:setup writes the project config (tracker, preset, facts, an optional knowledge vault for retros). Plus /ai:discuss (thinks an idea through before the ticket), /ai:next, /ai:debug and /ai:release, shared conventions, a session-start hook and a guard hook.",
+  "repository": "https://github.com/caelen-knowit/skillz",
+  "author": {
+    "name": "Caesar Lennartsson"
+  },
+  "keywords": [
+    "workflow",
+    "agents",
+    "code-review",
+    "conventional-commits"
+  ]
+}

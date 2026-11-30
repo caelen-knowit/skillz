@@ -1,0 +1,16 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "skillz",
+  "description": "SDLC skill pack for Claude Code: seven phases from ticket to merged code, with checkpoints, guardrails and credited community skills.",
+  "owner": {
+    "name": "Caesar Lennartsson"
+  },
+  "plugins": [
+    {
+      "name": "ai",
+      "description": "Seven SDLC phases (/ai:spec … /ai:retro) run by /ai:implement, with checkpoints instead of per-stage stops, supervised or autonomous presets, logged guardrails and run metrics.",
+      "source": "./plugins/ai",
+      "category": "development"
+    }
+  ]
+}

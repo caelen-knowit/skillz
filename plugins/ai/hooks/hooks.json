@@ -1,0 +1,28 @@
+{
+  "description": "SessionStart: adds a short block naming the SDLC phases, the project config and its preset (or the run's override) to every session. PreToolUse: guards Bash commands and file edits by Claude with named rules (see docs/commands.md): PR merges, force-pushes to protected branches, secrets, edits to guardrails/the project config/permissions/CI, destructive commands outside the worktree, non-conventional commits and PR titles, badly named branches, plus the project's own rules. Blocks are logged to .ai/<branch>/guard-log.jsonl.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/session_start.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

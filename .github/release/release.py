@@ -22,6 +22,7 @@ from pathlib import Path
 
 import commits as commit_rules
 import git_repo
+import manifests
 from commits import Commit, Version
 from errors import Stop
 
@@ -38,40 +39,6 @@ def release_file(root: Path, name: str) -> Path:
 
 def today() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
-
-
-def _walk(data, segments: list[str]):
-    cur = data
-    for seg in segments:
-        try:
-            cur = cur[int(seg)] if isinstance(cur, list) else cur[seg]
-        except (KeyError, IndexError, ValueError, TypeError):
-            raise Stop(f"field {'.'.join(segments)} not found") from None
-    return cur
-
-
-def bump_file(text: str, field: str, previous: str, new: str) -> str:
-    """Return `text` with the string at dotted `field` changed from `previous` to `new`.
-
-    Only that value is replaced in the text, so formatting stays. The result is re-parsed and
-    must differ from the original in that one field only; else Stop (nothing is written)."""
-    segments = field.split(".")
-    data = json.loads(text)
-    current = _walk(data, segments)
-    if current != previous:
-        raise Stop(f"field {field} is {current!r}, expected {previous!r}")
-    expected = json.loads(text)
-    parent = _walk(expected, segments[:-1])
-    parent[int(segments[-1]) if isinstance(parent, list) else segments[-1]] = new
-    pattern = re.compile(r'("%s"\s*:\s*)"%s"' % (re.escape(segments[-1]), re.escape(previous)))
-    for m in pattern.finditer(text):
-        candidate = text[: m.start()] + m.group(1) + json.dumps(new) + text[m.end():]
-        try:
-            if json.loads(candidate) == expected:
-                return candidate
-        except ValueError:
-            continue
-    raise Stop(f"could not change only field {field} in the text")
 
 
 def render_entry(commits: list[Commit], version: str, date: str, template: str) -> str:
@@ -132,18 +99,6 @@ def extract_entry(changelog: str, version: str) -> str:
     return (m.group(0) + body).strip("\n") + "\n"
 
 
-def version_files(root: Path) -> list[dict]:
-    path = release_file(root, "version-files.json")
-    try:
-        entries = json.loads(path.read_text())
-    except (OSError, ValueError) as exc:
-        raise Stop(f"cannot read {RELEASE_DIR}/version-files.json: {exc}") from None
-    for e in entries:
-        if not isinstance(e, dict) or "path" not in e or "field" not in e:
-            raise Stop(f"{RELEASE_DIR}/version-files.json: every entry needs path and field")
-    return entries
-
-
 def read_template(root: Path, name: str) -> str:
     try:
         return release_file(root, name).read_text()
@@ -188,13 +143,13 @@ def cmd_prepare(args: argparse.Namespace) -> int:
         Version.parse(args.version)
         Version.parse(previous)
         writes: dict[Path, str] = {}
-        for entry in version_files(root):
-            path = root / entry["path"]
+        for entry in manifests.read_version_files(root):
+            path = root / entry.path
             try:
                 text = path.read_text()
-                writes[path] = bump_file(text, entry["field"], previous, args.version)
-            except (OSError, ValueError) as exc:
-                raise Stop(f"{entry['path']}: {exc}") from None
+                writes[path] = manifests.bump_text(text, entry.field, previous, args.version)
+            except (OSError, ValueError, Stop) as exc:
+                raise Stop(f"{entry.path}: {exc}") from None
         commits = commits_since(root, f"v{previous}")
         entry_text = render_entry(commits, args.version, args.date or today(),
                                   read_template(root, "changelog-entry.md"))
@@ -215,14 +170,15 @@ def cmd_verify(args: argparse.Namespace) -> int:
     root = Path(args.root)
     problems = []
     try:
-        for entry in version_files(root):
+        for entry in manifests.read_version_files(root):
             try:
-                found = _walk(json.loads((root / entry["path"]).read_text()), entry["field"].split("."))
+                data = json.loads((root / entry.path).read_text())
+                found = manifests.get_field(data, entry.field)
             except (OSError, ValueError, Stop) as exc:
-                problems.append(f"{entry['path']}: cannot read {entry['field']}: {exc}")
+                problems.append(f"{entry.path}: cannot read {entry.field}: {exc}")
                 continue
             if found != args.version:
-                problems.append(f"{entry['path']}: {entry['field']} is {found!r}, expected {args.version!r}")
+                problems.append(f"{entry.path}: {entry.field} is {found!r}, expected {args.version!r}")
         try:
             changelog = (root / "CHANGELOG.md").read_text()
         except OSError:

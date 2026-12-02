@@ -22,6 +22,7 @@ release = importlib.util.module_from_spec(spec)
 if SCRIPT.exists():
     spec.loader.exec_module(release)
 import commits as commits_mod  # noqa: E402  (after the path is set)
+import manifests  # noqa: E402
 from errors import Stop  # noqa: E402
 GIT = ["git", "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
        "-c", "tag.gpgsign=false"]
@@ -82,7 +83,7 @@ def with_release_files(root: Path, files: list[dict] | None = None, changelog: s
     files = files if files is not None else [{"path": "plugin.json", "field": "version"}]
     (dest / "version-files.json").write_text(json.dumps(files))
     if not (root / "plugin.json").exists():
-        (root / "plugin.json").write_text('{\n  "name": "x",\n  "version": "0.1.0",\n  "keywords": ["a"]\n}\n')
+        (root / "plugin.json").write_text(manifests.dump({"name": "x", "version": "0.1.0", "keywords": ["a"]}))
     (root / "CHANGELOG.md").write_text(changelog if changelog is not None else CHANGELOG)
 
 
@@ -109,35 +110,52 @@ class NextVersionTest(unittest.TestCase):
 
 
 class BumpFilesTest(unittest.TestCase):
-    def test_bumps_the_listed_file_and_keeps_formatting(self) -> None:
-        text = '{\n  "name": "x",\n    "version":   "0.1.0",\n  "keywords": ["a"]\n}\n'
-        out = release.bump_file(text, "version", "0.1.0", "0.2.0")
+    def test_bumps_the_listed_file_and_leaves_the_rest_alone(self) -> None:
+        text = manifests.dump({"name": "x", "version": "0.1.0", "keywords": ["a"], "note": "é"})
+        out = manifests.bump_text(text, "version", "0.1.0", "0.2.0")
         self.assertEqual(out, text.replace("0.1.0", "0.2.0"))
 
     def test_bumps_a_nested_field(self) -> None:
-        text = '{"metadata": {"version": "0.1.0"}, "version": "0.1.0"}'
-        out = release.bump_file(text, "metadata.version", "0.1.0", "0.2.0")
+        text = manifests.dump({"metadata": {"version": "0.1.0"}, "version": "0.1.0"})
+        out = manifests.bump_text(text, "metadata.version", "0.1.0", "0.2.0")
         self.assertEqual(json.loads(out), {"metadata": {"version": "0.2.0"}, "version": "0.1.0"})
 
     def test_bumps_a_list_index_field(self) -> None:
-        text = '{"plugins": [{"version": "0.1.0"}, {"version": "0.1.0"}]}'
-        out = release.bump_file(text, "plugins.1.version", "0.1.0", "0.2.0")
+        text = manifests.dump({"plugins": [{"version": "0.1.0"}, {"version": "0.1.0"}]})
+        out = manifests.bump_text(text, "plugins.1.version", "0.1.0", "0.2.0")
         self.assertEqual(json.loads(out), {"plugins": [{"version": "0.1.0"}, {"version": "0.2.0"}]})
 
     def test_aborts_when_the_field_is_missing(self) -> None:
-        with self.assertRaises(release.Stop) as ctx:
-            release.bump_file('{"name": "x"}', "version", "0.1.0", "0.2.0")
+        with self.assertRaises(Stop) as ctx:
+            manifests.bump_text(manifests.dump({"name": "x"}), "version", "0.1.0", "0.2.0")
         self.assertIn("version", str(ctx.exception))
 
     def test_aborts_when_the_field_is_not_the_previous_version(self) -> None:
-        with self.assertRaises(release.Stop) as ctx:
-            release.bump_file('{"version": "0.0.9"}', "version", "0.1.0", "0.2.0")
+        with self.assertRaises(Stop) as ctx:
+            manifests.bump_text(manifests.dump({"version": "0.0.9"}), "version", "0.1.0", "0.2.0")
         self.assertIn("0.0.9", str(ctx.exception))
+
+    def test_refuses_a_file_in_another_style_instead_of_reformatting_it(self) -> None:
+        for text in ('{"version": "0.1.0"}', '{\n    "version": "0.1.0"\n}\n', '{\n  "version": "0.1.0"\n}'):
+            with self.subTest(text=text), self.assertRaises(Stop) as ctx:
+                manifests.bump_text(text, "version", "0.1.0", "0.2.0")
+            self.assertIn("format", str(ctx.exception))
+
+    def test_a_file_in_another_style_is_left_untouched_by_prepare(self) -> None:
+        root = new_repo(self)
+        with_release_files(root)
+        compact = '{"version": "0.1.0"}'
+        (root / "plugin.json").write_text(compact)
+        commit(root, "feat: x (#2)")
+        res = prepare(root)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("plugin.json", res.stderr)
+        self.assertEqual((root / "plugin.json").read_text(), compact)
 
     def test_aborts_without_writing_when_one_file_cannot_be_bumped(self) -> None:
         root = new_repo(self)
         with_release_files(root, [{"path": "a.json", "field": "version"}, {"path": "plugin.json", "field": "nope"}])
-        (root / "a.json").write_text('{"version": "0.1.0"}')
+        (root / "a.json").write_text(manifests.dump({"version": "0.1.0"}))
         names = ("a.json", "plugin.json", "CHANGELOG.md")
         before = [(root / n).read_text() for n in names]
         commit(root, "feat: x (#2)")
@@ -150,7 +168,7 @@ class BumpFilesTest(unittest.TestCase):
         with_release_files(root, [{"path": "plugin.json", "field": "version"},
                                   {"path": "market/m.json", "field": "plugins.0.version"}])
         (root / "market").mkdir()
-        (root / "market/m.json").write_text('{"plugins": [{"name": "ai", "version": "0.1.0"}]}')
+        (root / "market/m.json").write_text(manifests.dump({"plugins": [{"name": "ai", "version": "0.1.0"}]}))
         commit(root, "feat: x (#2)")
         res = prepare(root)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)

@@ -111,7 +111,7 @@ it needs squash merge with the PR title as the commit subject (a repository sett
 
 The pieces, all in `.github/release/`:
 
-- [release.py](../.github/release/release.py): the script (`plan`, `prepare`, `verify`, `notes`), tested in `tests/test_release.py`.
+- [release.py](../.github/release/release.py): the command line of the script (`plan`, `prepare`, `verify`, `notes`; reasons to stop go to stderr, exit codes 0, 1, 10 nothing to release, 11 verify failed), tested in `tests/test_release.py`. The work is in its siblings: [commits.py](../.github/release/commits.py) (conventional commits, versions, the bump rule), [changelog.py](../.github/release/changelog.py) (`CHANGELOG.md` as preamble, entries and links; entry rendering), [manifests.py](../.github/release/manifests.py) (reads `version-files.json`, bumps a field; refuses a file not in `json.dumps(indent=2)` style rather than reformat it), [git_repo.py](../.github/release/git_repo.py) (the only module that runs git) and [errors.py](../.github/release/errors.py) (`Stop`, `ExitCode`).
 - [version-files.json](../.github/release/version-files.json): the files that carry the version, as `{path, field}` entries (`field` is a dotted path such as `version` or `plugins.0.version`). Add a manifest here and the next release bumps it.
 - [changelog-entry.md](../.github/release/changelog-entry.md): the template of one changelog entry.
 - [release-notes.md](../.github/release/release-notes.md): the template of the GitHub release body (install and upgrade commands, link to the changelog).

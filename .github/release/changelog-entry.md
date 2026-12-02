@@ -1,3 +1,0 @@
-## [{{version}}] - {{date}}
-
-{{sections}}

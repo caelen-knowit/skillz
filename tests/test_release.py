@@ -21,7 +21,8 @@ spec = importlib.util.spec_from_file_location("release", SCRIPT)
 release = importlib.util.module_from_spec(spec)
 if SCRIPT.exists():
     spec.loader.exec_module(release)
-import commits as commits_mod  # noqa: E402  (after the path is set)
+import changelog  # noqa: E402  (after the path is set)
+import commits as commits_mod  # noqa: E402
 import manifests  # noqa: E402
 from errors import Stop  # noqa: E402
 GIT = ["git", "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
@@ -272,6 +273,33 @@ class InsertTest(unittest.TestCase):
         self.assertEqual(len(re.findall(r"(?m)^\[\d+\.\d+\.\d+\]: ", text)), 2)
         self.assertIn("compare/v0.1.0...v0.2.0", text)
         self.assertNotIn("Unreleased", text)
+
+
+RELEASED_TWO = CHANGELOG.replace("## [0.1.0]", "## [0.2.0] - 2026-02-03\n\nNew.\n\n## [0.1.0]")
+
+
+class ChangelogModelTest(unittest.TestCase):
+    def test_parse_then_render_is_the_same_text(self) -> None:
+        self.assertEqual(changelog.parse(CHANGELOG).render(), CHANGELOG)
+        self.assertEqual(changelog.parse((REPO / "CHANGELOG.md").read_text()).render(),
+                         (REPO / "CHANGELOG.md").read_text())
+
+    def test_parse_splits_preamble_entries_and_links(self) -> None:
+        parsed = changelog.parse(CHANGELOG)
+        self.assertEqual(parsed.preamble, "# Changelog\n\nPreamble.")
+        self.assertEqual([e.version for e in parsed.entries], ["0.1.0"])
+        self.assertEqual(parsed.links, ["[0.1.0]: https://github.com/o/r/releases/tag/v0.1.0"])
+
+    def test_a_changelog_without_entries_or_links_gets_the_first_of_each(self) -> None:
+        out = changelog.parse("# Changelog\n").with_entry("## [0.1.0] - d\n\nx", "0.1.0").with_link("[0.1.0]: u").render()
+        self.assertEqual(out, "# Changelog\n\n## [0.1.0] - d\n\nx\n\n[0.1.0]: u\n")
+
+    def test_entry_for_stops_before_the_next_entry_and_the_links(self) -> None:
+        parsed = changelog.parse(RELEASED_TWO)
+        self.assertEqual(parsed.entry_for("0.2.0"), "## [0.2.0] - 2026-02-03\n\nNew.\n")
+        self.assertTrue(parsed.entry_for("0.1.0").endswith("- Thing.\n"))
+        with self.assertRaises(Stop):
+            parsed.entry_for("9.9.9")
 
 
 class BumpTest(unittest.TestCase):

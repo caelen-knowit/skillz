@@ -15,12 +15,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import commits as commit_rules
+import changelog
 import git_repo
 import manifests
 from commits import Commit, Version
@@ -30,7 +30,6 @@ STOP = 10
 VERIFY_FAILED = 11
 
 RELEASE_DIR = ".github/release"
-LINK = re.compile(r"^\[[^\]]+\]: \S")
 
 
 def release_file(root: Path, name: str) -> Path:
@@ -39,64 +38,6 @@ def release_file(root: Path, name: str) -> Path:
 
 def today() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
-
-
-def render_entry(commits: list[Commit], version: str, date: str, template: str) -> str:
-    def line(c: Commit) -> str:
-        scope = f"**{c.scope}:** " if c.scope else ""
-        mark = "**BREAKING** " if c.breaking else ""
-        pr = f" (#{c.pr})" if c.pr else ""
-        return f"- {mark}{scope}{c.description}{pr}"
-
-    ordered = list(reversed(commits))
-    groups = [
-        ("Added", [c for c in ordered if c.type == "feat" and not c.breaking]),
-        ("Fixed", [c for c in ordered if c.type == "fix" and not c.breaking]),
-        ("Changed", [c for c in ordered if c.breaking]
-         + [c for c in ordered if c.type == "perf" and not c.breaking]
-         + [c for c in ordered if c.type == "refactor" and not c.breaking]),
-    ]
-    sections = "\n\n".join(f"### {name}\n\n" + "\n".join(line(c) for c in items)
-                           for name, items in groups if items)
-    out = template.replace("{{version}}", version).replace("{{date}}", date).replace("{{sections}}", sections)
-    return out.rstrip("\n") + "\n"
-
-
-def insert_entry(changelog: str, entry: str) -> str:
-    m = re.search(r"(?m)^## \[", changelog)
-    if m:
-        at = m.start()
-    else:
-        lines = changelog.splitlines(keepends=True)
-        at = len(changelog)
-        for ln in reversed(lines):
-            if LINK.match(ln) or not ln.strip():
-                at -= len(ln)
-            else:
-                break
-    return changelog[:at].rstrip("\n") + "\n\n" + entry.rstrip("\n") + "\n\n" + changelog[at:].lstrip("\n")
-
-
-def insert_link(changelog: str, link: str) -> str:
-    lines = changelog.splitlines()
-    i = len(lines)
-    while i > 0 and (LINK.match(lines[i - 1]) or not lines[i - 1].strip()):
-        i -= 1
-    while i < len(lines) and not LINK.match(lines[i]):
-        i += 1
-    if i == len(lines):
-        return changelog.rstrip("\n") + "\n\n" + link + "\n"
-    return "\n".join(lines[:i] + [link] + lines[i:]) + "\n"
-
-
-def extract_entry(changelog: str, version: str) -> str:
-    m = re.search(r"(?m)^## \[%s\] - .*$" % re.escape(version), changelog)
-    if not m:
-        raise Stop(f"CHANGELOG.md has no entry for {version}")
-    rest = changelog[m.end():]
-    end = re.search(r"(?m)^## \[|^\[[^\]]+\]: \S", rest)
-    body = rest[: end.start()] if end else rest
-    return (m.group(0) + body).strip("\n") + "\n"
 
 
 def read_template(root: Path, name: str) -> str:
@@ -123,7 +64,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         if git_repo.remote_branch_exists(root, f"chore/release-{version}"):
             raise Stop(f"branch chore/release-{version} already exists on origin")
         if args.entry_out:
-            entry = render_entry(commits, version, args.date or today(), read_template(root, "changelog-entry.md"))
+            entry = changelog.render_entry(commits, version, args.date or today(), read_template(root, "changelog-entry.md"))
             Path(args.entry_out).write_text(entry)
     except Stop as stop:
         print(stop)
@@ -151,13 +92,14 @@ def cmd_prepare(args: argparse.Namespace) -> int:
             except (OSError, ValueError, Stop) as exc:
                 raise Stop(f"{entry.path}: {exc}") from None
         commits = commits_since(root, f"v{previous}")
-        entry_text = render_entry(commits, args.version, args.date or today(),
-                                  read_template(root, "changelog-entry.md"))
+        entry_text = changelog.render_entry(commits, args.version, args.date or today(),
+                                            read_template(root, "changelog-entry.md"))
         url = args.repo_url or git_repo.origin_url(root)
         changelog_path = root / "CHANGELOG.md"
-        changelog = insert_entry(changelog_path.read_text(), entry_text)
-        changelog = insert_link(changelog, f"[{args.version}]: {url}/compare/v{previous}...v{args.version}")
-        writes[changelog_path] = changelog
+        updated = (changelog.parse(changelog_path.read_text())
+                   .with_entry(entry_text, args.version)
+                   .with_link(f"[{args.version}]: {url}/compare/v{previous}...v{args.version}"))
+        writes[changelog_path] = updated.render()
     except (Stop, OSError) as exc:
         print(exc, file=sys.stderr)
         return 1
@@ -180,10 +122,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
             if found != args.version:
                 problems.append(f"{entry.path}: {entry.field} is {found!r}, expected {args.version!r}")
         try:
-            changelog = (root / "CHANGELOG.md").read_text()
+            current = changelog.parse((root / "CHANGELOG.md").read_text())
         except OSError:
-            changelog = ""
-        if not re.search(r"(?m)^## \[%s\] - " % re.escape(args.version), changelog):
+            current = changelog.Changelog()
+        if not current.has_entry(args.version):
             problems.append(f"CHANGELOG.md has no entry for {args.version}")
         if git_repo.tag_exists(root, f"v{args.version}"):
             problems.append(f"tag v{args.version} already exists")
@@ -198,7 +140,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
 def cmd_notes(args: argparse.Namespace) -> int:
     root = Path(args.root)
     try:
-        entry = extract_entry((root / "CHANGELOG.md").read_text(), args.version)
+        entry = changelog.parse((root / "CHANGELOG.md").read_text()).entry_for(args.version)
         body = (read_template(root, "release-notes.md")
                 .replace("{{version}}", args.version)
                 .replace("{{repo}}", args.repo)

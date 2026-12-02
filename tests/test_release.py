@@ -1,6 +1,7 @@
-"""Tests for .github/release/release.py, the release script, against real throwaway git repos.
-Seams: the CLI (plan, prepare, verify, notes) as a subprocess, plus a few pure helpers. No network:
-`origin` is absent or a local bare repository."""
+"""Tests for the release script (.github/release/: release.py and the modules it imports) against
+real throwaway git repos. Seams: the CLI (plan, prepare, verify, notes) as a subprocess, plus the
+pure modules (commits, manifests, changelog) called directly. No network: `origin` is absent or a
+local bare repository."""
 
 import importlib.util
 import json
@@ -15,10 +16,13 @@ from support import make_tmp
 
 SCRIPT = Path(__file__).resolve().parents[1] / ".github/release/release.py"
 REPO = SCRIPT.parents[2]
+sys.path.insert(0, str(SCRIPT.parent))
 spec = importlib.util.spec_from_file_location("release", SCRIPT)
 release = importlib.util.module_from_spec(spec)
 if SCRIPT.exists():
     spec.loader.exec_module(release)
+import commits as commits_mod  # noqa: E402  (after the path is set)
+from errors import Stop  # noqa: E402
 GIT = ["git", "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
        "-c", "tag.gpgsign=false"]
 
@@ -85,6 +89,23 @@ def with_release_files(root: Path, files: list[dict] | None = None, changelog: s
 def prepare(root: Path, version: str = "0.2.0", previous: str = "v0.1.0", date: str = "2026-02-03"):
     return run(root, "prepare", "--version", version, "--previous", previous, "--date", date,
                "--repo-url", REPO_URL)
+
+
+class NextVersionTest(unittest.TestCase):
+    V = commits_mod.Version(0, 9, 4)
+
+    def test_unknown_bump_is_refused(self) -> None:
+        with self.assertRaises(Stop) as ctx:
+            commits_mod.next_version(self.V, "huge", [])
+        self.assertIn("huge", str(ctx.exception))
+
+    def test_each_bump_resets_the_lower_parts(self) -> None:
+        got = [str(commits_mod.next_version(self.V, b, [])) for b in ("major", "minor", "patch")]
+        self.assertEqual(got, ["1.0.0", "0.10.0", "0.9.5"])
+
+    def test_auto_follows_the_commits(self) -> None:
+        fix = commits_mod.parse_header("fix: a (#1)")
+        self.assertEqual(str(commits_mod.next_version(self.V, "auto", [fix])), "0.9.5")
 
 
 class BumpFilesTest(unittest.TestCase):

@@ -16,111 +16,17 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+import commits as commit_rules
+import git_repo
+from commits import Commit, Version
+from errors import Stop
+
 STOP = 10
 VERIFY_FAILED = 11
-
-HEADER = re.compile(r"^(?P<type>[A-Za-z]+)(?:\((?P<scope>[^)]*)\))?(?P<bang>!)?: (?P<text>.+)$")
-BREAKING_LINE = re.compile(r"(?m)^BREAKING[ -]CHANGE:")
-RELEASABLE = {"feat", "fix", "perf", "refactor"}
-
-
-class Stop(Exception):
-    """A reason to end without changing anything."""
-
-
-def git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=check)
-
-
-def parse_subject(subject: str, body: str = "") -> dict | None:
-    """Parse `type(scope)!: text (#n)`; None for anything that is not a conventional header."""
-    m = HEADER.match(subject.strip())
-    if not m:
-        return None
-    text = m["text"]
-    pr = re.search(r"\s*\(#(\d+)\)$", text)
-    if pr:
-        text = text[: pr.start()]
-    return {
-        "type": m["type"].lower(),
-        "scope": m["scope"],
-        "text": text,
-        "pr": pr.group(1) if pr else None,
-        "breaking": bool(m["bang"]) or bool(BREAKING_LINE.search(body)),
-    }
-
-
-def parse_version(text: str) -> tuple[int, int, int]:
-    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", text.strip())
-    if not m:
-        raise Stop(f"{text!r} is not a version like 1.2.3")
-    return int(m[1]), int(m[2]), int(m[3])
-
-
-def decide_bump(commits: list[dict], previous: tuple[int, int, int], bump: str) -> tuple[int, int, int]:
-    major, minor, patch = previous
-    if bump == "auto":
-        breaking = any(c["breaking"] for c in commits)
-        feat = any(c["type"] == "feat" for c in commits)
-        if breaking and major >= 1:
-            bump = "major"
-        elif breaking or feat:
-            bump = "minor"
-        else:
-            bump = "patch"
-    if bump == "major":
-        return major + 1, 0, 0
-    if bump == "minor":
-        return major, minor + 1, 0
-    return major, minor, patch + 1
-
-
-def last_tag(root: Path) -> str:
-    res = git(root, "describe", "--tags", "--abbrev=0", "--match", "v*", check=False)
-    tag = res.stdout.strip()
-    if res.returncode != 0 or not tag:
-        raise Stop("no v* tag found: tag the current baseline (for example v0.1.0) before releasing")
-    return tag
-
-
-def commits_since(root: Path, tag: str) -> list[dict]:
-    out = git(root, "log", "--first-parent", "--format=%x1e%s%x1f%b", f"{tag}..HEAD").stdout
-    commits = []
-    for record in out.split("\x1e"):
-        if not record.strip():
-            continue
-        subject, _, body = record.partition("\x1f")
-        parsed = parse_subject(subject, body)
-        if parsed and not (parsed["type"] == "chore" and parsed["scope"] == "release"):
-            commits.append(parsed)
-    return commits
-
-
-def has_remote(root: Path) -> bool:
-    return "origin" in git(root, "remote").stdout.split()
-
-
-def tag_exists(root: Path, tag: str) -> bool:
-    if git(root, "rev-parse", "-q", "--verify", f"refs/tags/{tag}", check=False).returncode == 0:
-        return True
-    if has_remote(root):
-        res = git(root, "ls-remote", "--tags", "origin", f"refs/tags/{tag}", check=False)
-        return bool(res.stdout.strip())
-    return False
-
-
-def remote_branch_exists(root: Path, branch: str) -> bool:
-    if not has_remote(root):
-        return False
-    res = git(root, "ls-remote", "--heads", "origin", f"refs/heads/{branch}", check=False)
-    return bool(res.stdout.strip())
-
 
 RELEASE_DIR = ".github/release"
 LINK = re.compile(r"^\[[^\]]+\]: \S")
@@ -168,20 +74,20 @@ def bump_file(text: str, field: str, previous: str, new: str) -> str:
     raise Stop(f"could not change only field {field} in the text")
 
 
-def render_entry(commits: list[dict], version: str, date: str, template: str) -> str:
-    def line(c: dict) -> str:
-        scope = f"**{c['scope']}:** " if c["scope"] else ""
-        mark = "**BREAKING** " if c["breaking"] else ""
-        pr = f" (#{c['pr']})" if c["pr"] else ""
-        return f"- {mark}{scope}{c['text']}{pr}"
+def render_entry(commits: list[Commit], version: str, date: str, template: str) -> str:
+    def line(c: Commit) -> str:
+        scope = f"**{c.scope}:** " if c.scope else ""
+        mark = "**BREAKING** " if c.breaking else ""
+        pr = f" (#{c.pr})" if c.pr else ""
+        return f"- {mark}{scope}{c.description}{pr}"
 
     ordered = list(reversed(commits))
     groups = [
-        ("Added", [c for c in ordered if c["type"] == "feat" and not c["breaking"]]),
-        ("Fixed", [c for c in ordered if c["type"] == "fix" and not c["breaking"]]),
-        ("Changed", [c for c in ordered if c["breaking"]]
-         + [c for c in ordered if c["type"] == "perf" and not c["breaking"]]
-         + [c for c in ordered if c["type"] == "refactor" and not c["breaking"]]),
+        ("Added", [c for c in ordered if c.type == "feat" and not c.breaking]),
+        ("Fixed", [c for c in ordered if c.type == "fix" and not c.breaking]),
+        ("Changed", [c for c in ordered if c.breaking]
+         + [c for c in ordered if c.type == "perf" and not c.breaking]
+         + [c for c in ordered if c.type == "refactor" and not c.breaking]),
     ]
     sections = "\n\n".join(f"### {name}\n\n" + "\n".join(line(c) for c in items)
                            for name, items in groups if items)
@@ -245,26 +151,21 @@ def read_template(root: Path, name: str) -> str:
         raise Stop(f"cannot read {RELEASE_DIR}/{name}: {exc}") from None
 
 
-def repo_url(root: Path) -> str:
-    res = git(root, "remote", "get-url", "origin", check=False)
-    m = re.search(r"github\.com[:/](.+?)(?:\.git)?$", res.stdout.strip())
-    if not m:
-        raise Stop("cannot work out the repository URL: pass --repo-url")
-    return f"https://github.com/{m[1]}"
+def commits_since(root: Path, tag: str) -> list[Commit]:
+    return commit_rules.parse_log(git_repo.squash_subjects_since(root, tag))
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
     root = Path(args.root)
     try:
-        tag = last_tag(root)
+        tag = git_repo.last_tag(root)
         commits = commits_since(root, tag)
-        if not any(c["type"] in RELEASABLE or c["breaking"] for c in commits):
+        if not commit_rules.is_releasable(commits):
             raise Stop(f"nothing releasable since {tag}: no feat, fix, perf, refactor or breaking change")
-        new = decide_bump(commits, parse_version(tag), args.bump)
-        version = ".".join(map(str, new))
-        if tag_exists(root, f"v{version}"):
+        version = str(commit_rules.next_version(Version.parse(tag), args.bump, commits))
+        if git_repo.tag_exists(root, f"v{version}"):
             raise Stop(f"tag v{version} already exists")
-        if remote_branch_exists(root, f"chore/release-{version}"):
+        if git_repo.remote_branch_exists(root, f"chore/release-{version}"):
             raise Stop(f"branch chore/release-{version} already exists on origin")
         if args.entry_out:
             entry = render_entry(commits, version, args.date or today(), read_template(root, "changelog-entry.md"))
@@ -284,8 +185,8 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     root = Path(args.root)
     try:
         previous = args.previous.lstrip("v")
-        parse_version(args.version)
-        parse_version(previous)
+        Version.parse(args.version)
+        Version.parse(previous)
         writes: dict[Path, str] = {}
         for entry in version_files(root):
             path = root / entry["path"]
@@ -297,7 +198,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
         commits = commits_since(root, f"v{previous}")
         entry_text = render_entry(commits, args.version, args.date or today(),
                                   read_template(root, "changelog-entry.md"))
-        url = args.repo_url or repo_url(root)
+        url = args.repo_url or git_repo.origin_url(root)
         changelog_path = root / "CHANGELOG.md"
         changelog = insert_entry(changelog_path.read_text(), entry_text)
         changelog = insert_link(changelog, f"[{args.version}]: {url}/compare/v{previous}...v{args.version}")
@@ -328,7 +229,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
             changelog = ""
         if not re.search(r"(?m)^## \[%s\] - " % re.escape(args.version), changelog):
             problems.append(f"CHANGELOG.md has no entry for {args.version}")
-        if tag_exists(root, f"v{args.version}"):
+        if git_repo.tag_exists(root, f"v{args.version}"):
             problems.append(f"tag v{args.version} already exists")
     except Stop as stop:
         problems.append(str(stop))

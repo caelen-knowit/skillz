@@ -390,8 +390,8 @@ class PlanTest(unittest.TestCase):
     def stops(self, root: Path, bump: str = "auto") -> str:
         res = run(root, "plan", "--bump", bump)
         self.assertEqual(res.returncode, 10, res.stdout + res.stderr)
-        self.assertNotIn("version=", res.stdout)
-        return res.stdout
+        self.assertEqual(res.stdout, "")
+        return res.stderr
 
     def test_nothing_releasable_stops_with_reason(self) -> None:
         root = new_repo(self)
@@ -472,20 +472,20 @@ class VerifyTest(unittest.TestCase):
     def test_mismatched_version_file_fails_with_reason(self) -> None:
         res = self.verify(released_repo(self, version_in_file="0.1.0"))
         self.assertEqual(res.returncode, 11)
-        self.assertIn("plugin.json", res.stdout)
-        self.assertIn("0.1.0", res.stdout)
+        self.assertIn("plugin.json", res.stderr)
+        self.assertIn("0.1.0", res.stderr)
 
     def test_missing_changelog_entry_fails(self) -> None:
         res = self.verify(released_repo(self, changelog=CHANGELOG))
         self.assertEqual(res.returncode, 11)
-        self.assertIn("CHANGELOG.md", res.stdout)
+        self.assertIn("CHANGELOG.md", res.stderr)
 
     def test_existing_tag_fails(self) -> None:
         root = released_repo(self)
         git(root, "tag", "v0.2.0")
         res = self.verify(root)
         self.assertEqual(res.returncode, 11)
-        self.assertIn("v0.2.0 already exists", res.stdout)
+        self.assertIn("v0.2.0 already exists", res.stderr)
 
 
 class NotesTest(unittest.TestCase):

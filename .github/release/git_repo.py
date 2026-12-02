@@ -3,7 +3,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from errors import Stop
+from errors import ExitCode, Stop
 
 RECORD_SEPARATOR = "\x1e"  # starts each commit in `git log` output (ASCII "record separator")
 FIELD_SEPARATOR = "\x1f"  # between a commit's subject and its body (ASCII "unit separator")
@@ -29,7 +29,8 @@ def last_tag(root: Path) -> str:
     res = _git(root, "describe", "--tags", "--abbrev=0", "--match", "v*")
     tag = res.stdout.strip()
     if res.returncode != 0 or not tag:
-        raise Stop("no v* tag found: tag the current baseline (for example v0.1.0) before releasing")
+        raise Stop("no v* tag found: tag the current baseline (for example v0.1.0) before releasing",
+                   ExitCode.NOTHING_TO_RELEASE)
     return tag
 
 

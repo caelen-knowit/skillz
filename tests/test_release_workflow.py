@@ -156,13 +156,22 @@ class ReleaseWorkflowTest(unittest.TestCase):
             self.assertNotIn("inputs.bump", run)
 
     def test_templates_hold_the_install_commands(self) -> None:
-        notes = (RELEASE / "release-notes.md").read_text()
+        notes = (RELEASE / "release-notes.md.j2").read_text()
         for cmd in ("/plugin marketplace add caelen-knowit/skillz", "/plugin install ai@skillz",
-                    "/plugin marketplace update skillz", "{{entry}}", "{{version}}", "{{repo}}"):
+                    "/plugin marketplace update skillz", "{{ entry }}", "{{ version }}", "{{ repo }}"):
             self.assertIn(cmd, notes)
-        entry = (RELEASE / "changelog-entry.md").read_text()
-        for ph in ("{{version}}", "{{date}}", "{{sections}}"):
+        entry = (RELEASE / "changelog-entry.md.j2").read_text()
+        for ph in ("entry.version", "{{ date }}", "tree"):
             self.assertIn(ph, entry)
+
+    def test_dependencies_are_pinned_with_hashes(self) -> None:
+        reqs = (RELEASE / "requirements.in").read_text().split()
+        self.assertEqual(reqs, ["commitizen==4.20.1"])
+        lock = (RELEASE / "requirements.txt").read_text()
+        self.assertIn("commitizen==4.20.1", lock)
+        self.assertIn("jinja2==", lock)
+        for block in re.split(r"(?m)^(?=[\w.-]+==)", lock)[1:]:
+            self.assertRegex(block, r"--hash=sha256:[0-9a-f]{64}", f"no hash for {block.splitlines()[0]}")
 
 
 class DocsTest(unittest.TestCase):
@@ -174,8 +183,11 @@ class DocsTest(unittest.TestCase):
     def test_contributing_has_releases_section_linking_every_release_file(self) -> None:
         text = (ROOT / "docs/contributing.md").read_text()
         section = self.section(text, "Releases")
-        for name in ("release.py", "version-files.json", "changelog-entry.md", "release-notes.md"):
-            self.assertIn(f"(../.github/release/{name})", section)
+        for path in sorted(RELEASE.iterdir()):
+            if path.is_file() and path.name != "release-workflow.yml.draft":
+                self.assertIn(f"(../.github/release/{path.name})", section)
+        for name in ("release.py", "version-files.json", "changelog-entry.md.j2", "release-notes.md.j2",
+                     "requirements.txt"):
             self.assertTrue((RELEASE / name).is_file())
         self.assertIn("release-workflow.yml.draft", section)
         for word in ("bump", "auto", "squash", "RELEASE_APP_ID", "RELEASE_APP_PRIVATE_KEY"):

@@ -1,0 +1,30 @@
+{#- The Keep a Changelog entry of the release being prepared (incremental mode: `tree` holds only it).
+    entry.changes is keyed by commit type (change_type_map is the identity), plus "BREAKING CHANGE"
+    for a footer and None for a subject the parser read only in part. `date` comes from
+    `--extra date=...`. -#}
+{% macro line(c, breaking) -%}
+- {% if breaking %}**BREAKING** {% endif %}{% if c.scope %}**{{ c.scope }}:** {% endif %}{{ c.message }}
+{%- endmacro %}
+{% for entry in tree %}
+{% set footer_shas = entry.changes.get("BREAKING CHANGE", []) | map(attribute="sha1") | list %}
+{% set ns = namespace(breaking=[], feat=[], fix=[], perf=[], refactor=[]) %}
+{% for type, changes in entry.changes.items() if type != "BREAKING CHANGE" %}
+{% for c in changes | reverse %}
+{% if type is none or c.breaking or c.sha1 in footer_shas %}{% set ns.breaking = ns.breaking + [c] %}
+{% elif type == "feat" %}{% set ns.feat = ns.feat + [c] %}
+{% elif type == "fix" %}{% set ns.fix = ns.fix + [c] %}
+{% elif type == "perf" %}{% set ns.perf = ns.perf + [c] %}
+{% elif type == "refactor" %}{% set ns.refactor = ns.refactor + [c] %}
+{% endif %}
+{% endfor %}
+{% endfor %}
+## [{{ entry.version | replace("v", "", 1) }}] - {{ date }}
+{% for title, items in [("Added", ns.feat), ("Fixed", ns.fix), ("Changed", ns.breaking + ns.perf + ns.refactor)] if items %}
+
+### {{ title }}
+
+{% for c in items %}
+{{ line(c, c in ns.breaking) }}
+{% endfor %}
+{% endfor %}
+{% endfor %}

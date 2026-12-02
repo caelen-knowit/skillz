@@ -5,10 +5,6 @@ from pathlib import Path
 
 from errors import ExitCode, Stop
 
-RECORD_SEPARATOR = "\x1e"  # starts each commit in `git log` output (ASCII "record separator")
-FIELD_SEPARATOR = "\x1f"  # between a commit's subject and its body (ASCII "unit separator")
-LOG_FORMAT = "--format=%x1e%s%x1f%b"  # the same two separators, as git spells them
-
 GITHUB_REMOTE = re.compile(
     r"""
     github\.com[:/]   # https://github.com/owner/name or git@github.com:owner/name
@@ -32,17 +28,6 @@ def last_tag(root: Path) -> str:
         raise Stop("no v* tag found: tag the current baseline (for example v0.1.0) before releasing",
                    ExitCode.NOTHING_TO_RELEASE)
     return tag
-
-
-def squash_subjects_since(root: Path, tag: str) -> list[tuple[str, str]]:
-    """(subject, body) of each first-parent commit after `tag`, newest first."""
-    out = _git(root, "log", "--first-parent", LOG_FORMAT, f"{tag}..HEAD").stdout
-    records = []
-    for record in out.split(RECORD_SEPARATOR):
-        if record.strip():
-            subject, _, body = record.partition(FIELD_SEPARATOR)
-            records.append((subject, body))
-    return records
 
 
 def _has_origin(root: Path) -> bool:

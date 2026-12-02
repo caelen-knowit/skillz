@@ -1,10 +1,12 @@
-#!/usr/bin/env python3
 """Release script for this repo: works out the next version, writes the changelog entry, bumps the
 version files and builds the release notes. The release workflow is a thin shell around it.
 
-This file is the command line only. The work is in its siblings in this folder:
-  commits.py     conventional commits, versions, the bump rule
-  changelog.py   CHANGELOG.md as preamble / entries / links, and entry rendering
+commitizen (pinned, hashed: requirements.txt) works out the next version and renders the changelog
+entry; this script adds what it does not do. The files, all in this folder:
+  repo_cz.py     commitizen with this repo's commit rules (first-parent commits only)
+  cz.toml        commitizen's settings
+  changelog-entry.md.j2, release-notes.md.j2   the Jinja templates
+  changelog.py   compare links, and cutting one version's entry out of CHANGELOG.md
   manifests.py   the files that carry the version (version-files.json) and their fields
   git_repo.py    the only module that runs git
   errors.py      Stop and the exit codes
@@ -17,58 +19,87 @@ Usage (all subcommands take --root, default: the current directory):
 
 Output: `plan` prints version=... and previous=... on stdout; the notes go to stdout for `notes`.
 Every reason to stop goes to stderr. Exit codes: 0 ok, 10 nothing to release (plan, no change),
-11 verify failed, 1 any other error. Stdlib only. See docs/contributing.md ("Releases").
+11 verify failed, 1 any other error. See docs/contributing.md ("Releases").
 """
 import argparse
+import importlib.util
 import json
+import re
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import changelog
-import commits as commit_rules
 import git_repo
 import manifests
-from commits import Commit, Version
 from errors import ExitCode, Stop
 
 RELEASE_DIR = ".github/release"
 CHANGELOG_FILE = "CHANGELOG.md"
-ENTRY_TEMPLATE = "changelog-entry.md"
-NOTES_TEMPLATE = "release-notes.md"
+CZ_LAUNCHER = "repo_cz.py"
+CZ_CONFIG = "cz.toml"
+NOTES_TEMPLATE = "release-notes.md.j2"
 BUMP_CHOICES = ["auto", "patch", "minor", "major"]
+CZ_NO_COMMITS_FOUND = 3  # commitizen exit codes meaning "nothing to bump"
+CZ_NO_COMMITS_TO_BUMP = 21
+INSTALL_HINT = "pip install --require-hashes -r .github/release/requirements.txt"
+VERSION = re.compile(r"\d+\.\d+\.\d+")
 
 
 def today() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
-def read_template(root: Path, name: str) -> str:
-    try:
-        return (root / RELEASE_DIR / name).read_text()
-    except OSError as exc:
-        raise Stop(f"cannot read {RELEASE_DIR}/{name}: {exc}") from None
+def run_cz(root: Path, *args: str) -> subprocess.CompletedProcess:
+    """Run commitizen with this repo's rules and settings, in `root`; callers read `returncode`."""
+    if importlib.util.find_spec("commitizen") is None:
+        raise Stop(f"commitizen is not installed: {INSTALL_HINT}")
+    release_dir = root / RELEASE_DIR
+    command = [sys.executable, str(release_dir / CZ_LAUNCHER), "--config", str(release_dir / CZ_CONFIG), *args]
+    return subprocess.run(command, cwd=root, capture_output=True, text=True, check=False)
 
 
-def commits_since(root: Path, tag: str) -> list[Commit]:
-    return commit_rules.parse_log(git_repo.squash_subjects_since(root, tag))
+def cz_stdout(root: Path, *args: str) -> str:
+    result = run_cz(root, *args)
+    if result.returncode != 0:
+        raise Stop(f"commitizen {args[0]} failed: {(result.stderr or result.stdout).strip()}")
+    return result.stdout
+
+
+def next_version(root: Path, previous_tag: str, bump: str) -> str:
+    """The version commitizen derives from the commits since `previous_tag`. Stops when nothing is
+    releasable, also for an explicit bump (commitizen would bump anyway)."""
+    # only while 0.x: a breaking change is a minor, so `auto` never gives 1.0.0 (the flag is an
+    # error from 1.0.0 on)
+    zero_ver = ["--major-version-zero"] if previous_tag.startswith("v0.") else []
+    auto = run_cz(root, "bump", "--get-next", *zero_ver)
+    if auto.returncode in (CZ_NO_COMMITS_FOUND, CZ_NO_COMMITS_TO_BUMP):
+        raise Stop(f"nothing releasable since {previous_tag}: no feat, fix, perf, refactor or breaking change",
+                   ExitCode.NOTHING_TO_RELEASE)
+    if auto.returncode != 0:
+        raise Stop(f"commitizen bump failed: {(auto.stderr or auto.stdout).strip()}")
+    if bump == "auto":
+        return auto.stdout.strip()
+    return cz_stdout(root, "bump", "--get-next", "--increment", bump.upper()).strip()
+
+
+def changelog_args(version: str, date: str) -> list[str]:
+    """commitizen's arguments for the entry of `version`, incremental: only the new entry changes."""
+    return ["changelog", "--incremental", "--unreleased-version", f"v{version}", "--extra", f"date={date}"]
 
 
 def cmd_plan(args: argparse.Namespace) -> None:
     root = Path(args.root)
     tag = git_repo.last_tag(root)
-    commits = commits_since(root, tag)
-    if not commit_rules.is_releasable(commits):
-        raise Stop(f"nothing releasable since {tag}: no feat, fix, perf, refactor or breaking change",
-                   ExitCode.NOTHING_TO_RELEASE)
-    version = str(commit_rules.next_version(Version.parse(tag), args.bump, commits))
+    version = next_version(root, tag, args.bump)
     if git_repo.tag_exists(root, f"v{version}"):
         raise Stop(f"tag v{version} already exists", ExitCode.NOTHING_TO_RELEASE)
     if git_repo.remote_branch_exists(root, f"chore/release-{version}"):
         raise Stop(f"branch chore/release-{version} already exists on origin", ExitCode.NOTHING_TO_RELEASE)
     if args.entry_out:
-        template = read_template(root, ENTRY_TEMPLATE)
-        Path(args.entry_out).write_text(changelog.render_entry(commits, version, args.date or today(), template))
+        entry = cz_stdout(root, *changelog_args(version, args.date or today()), "--dry-run")
+        Path(args.entry_out).write_text(entry.strip("\n") + "\n")
     lines = f"version={version}\nprevious={tag}\n"
     sys.stdout.write(lines)
     if args.github_output:
@@ -79,8 +110,9 @@ def cmd_plan(args: argparse.Namespace) -> None:
 def cmd_prepare(args: argparse.Namespace) -> None:
     root = Path(args.root)
     previous = args.previous.lstrip("v")
-    Version.parse(args.version)
-    Version.parse(previous)
+    for given in (args.version, previous):
+        if not VERSION.fullmatch(given):
+            raise Stop(f"{given!r} is not a version like 1.2.3")
     writes: dict[Path, str] = {}  # collected first, so a failure writes nothing
     for entry in manifests.read_version_files(root):
         path = root / entry.path
@@ -88,17 +120,13 @@ def cmd_prepare(args: argparse.Namespace) -> None:
             writes[path] = manifests.bump_text(path.read_text(), entry.field, previous, args.version)
         except (OSError, ValueError, Stop) as exc:
             raise Stop(f"{entry.path}: {exc}") from None
-    commits = commits_since(root, f"v{previous}")
-    entry_text = changelog.render_entry(commits, args.version, args.date or today(),
-                                        read_template(root, ENTRY_TEMPLATE))
-    url = args.repo_url or git_repo.origin_url(root)
-    changelog_path = root / CHANGELOG_FILE
-    updated = (changelog.parse(changelog_path.read_text())
-               .with_entry(entry_text, args.version)
-               .with_link(f"[{args.version}]: {url}/compare/v{previous}...v{args.version}"))
-    writes[changelog_path] = updated.render()
+    cz_stdout(root, *changelog_args(args.version, args.date or today()))  # writes CHANGELOG.md
     for path, text in writes.items():
         path.write_text(text)
+    url = args.repo_url or git_repo.origin_url(root)
+    changelog_path = root / CHANGELOG_FILE
+    changelog_path.write_text(changelog.add_link(
+        changelog_path.read_text(), f"[{args.version}]: {url}/compare/v{previous}...v{args.version}"))
 
 
 def version_problems(root: Path, version: str) -> list[str]:
@@ -117,10 +145,10 @@ def version_problems(root: Path, version: str) -> list[str]:
         if found != version:
             problems.append(f"{entry.path}: {entry.field} is {found!r}, expected {version!r}")
     try:
-        current = changelog.parse((root / CHANGELOG_FILE).read_text())
+        text = (root / CHANGELOG_FILE).read_text()
     except OSError:
-        current = changelog.Changelog()
-    if not current.has_entry(version):
+        text = ""
+    if not changelog.has_entry(text, version):
         problems.append(f"{CHANGELOG_FILE} has no entry for {version}")
     if git_repo.tag_exists(root, f"v{version}"):
         problems.append(f"tag v{version} already exists")
@@ -135,12 +163,19 @@ def cmd_verify(args: argparse.Namespace) -> None:
 
 def cmd_notes(args: argparse.Namespace) -> None:
     root = Path(args.root)
-    entry = changelog.parse((root / CHANGELOG_FILE).read_text()).entry_for(args.version)
-    body = (read_template(root, NOTES_TEMPLATE)
-            .replace("{{version}}", args.version)
-            .replace("{{repo}}", args.repo)
-            .replace("{{entry}}", entry.rstrip("\n")))
-    sys.stdout.write(body)
+    entry = changelog.entry_for((root / CHANGELOG_FILE).read_text(), args.version)
+    try:
+        import jinja2
+    except ImportError:
+        raise Stop(f"jinja2 is not installed: {INSTALL_HINT}") from None
+    template_dir = root / RELEASE_DIR
+    env = jinja2.Environment(loader=jinja2.FileSystemLoader(template_dir), undefined=jinja2.StrictUndefined,
+                             keep_trailing_newline=True)
+    try:
+        template = env.get_template(NOTES_TEMPLATE)
+    except jinja2.TemplateNotFound:
+        raise Stop(f"cannot read {RELEASE_DIR}/{NOTES_TEMPLATE}") from None
+    sys.stdout.write(template.render(entry=entry.rstrip("\n"), version=args.version, repo=args.repo))
 
 
 def build_parser() -> argparse.ArgumentParser:

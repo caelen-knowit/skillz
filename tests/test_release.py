@@ -1,10 +1,14 @@
 """Tests for the release script (.github/release/: release.py and the modules it imports) against
-real throwaway git repos. Seams: the CLI (plan, prepare, verify, notes) as a subprocess, plus the
-pure modules (commits, manifests, changelog) called directly. No network: `origin` is absent or a
-local bare repository."""
+real throwaway git repos. Seams: the CLI (plan, prepare, verify, notes) as a subprocess, which runs
+commitizen for real, plus the small modules (manifests, changelog) called directly. No network:
+`origin` is absent or a local bare repository.
+
+commitizen and Jinja2 come from .github/release/requirements.txt. Without them the tests that need
+them are skipped locally and fail when the environment variable CI is set."""
 
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -22,9 +26,20 @@ release = importlib.util.module_from_spec(spec)
 if SCRIPT.exists():
     spec.loader.exec_module(release)
 import changelog  # noqa: E402  (after the path is set)
-import commits as commits_mod  # noqa: E402
 import manifests  # noqa: E402
 from errors import Stop  # noqa: E402
+
+HAVE_COMMITIZEN = importlib.util.find_spec("commitizen") is not None
+INSTALL = "uv run --no-project --with-requirements .github/release/requirements.txt python3 -m unittest discover -s tests"
+
+
+def needs_commitizen(case):
+    """Skip a test class without commitizen, except in CI, where it must run (and so fail)."""
+    if HAVE_COMMITIZEN or os.environ.get("CI"):
+        return case
+    return unittest.skip(f"commitizen is not installed: run the tests with `{INSTALL}`")(case)
+
+
 GIT = ["git", "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
        "-c", "tag.gpgsign=false"]
 
@@ -33,9 +48,18 @@ def git(root: Path, *args: str) -> str:
     return subprocess.run([*GIT, *args], cwd=root, check=True, capture_output=True, text=True).stdout
 
 
+def copy_release_files(root: Path) -> Path:
+    dest = root / ".github/release"
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in RELEASE_FILES:
+        shutil.copy(REPO / ".github/release" / name, dest / name)
+    return dest
+
+
 def new_repo(case: unittest.TestCase, tag: str | None = "v0.1.0") -> Path:
     root = make_tmp(case)
     git(root, "init", "-q", "-b", "main")
+    copy_release_files(root)  # untracked: the script runs commitizen with the files in the checkout
     git(root, "commit", "-q", "--allow-empty", "-m", "feat: initial")
     if tag:
         git(root, "tag", tag)
@@ -57,6 +81,7 @@ def kv(out: str) -> dict[str, str]:
 
 
 REPO_URL = "https://github.com/o/r"
+RELEASE_FILES = ("cz.toml", "repo_cz.py", "changelog-entry.md.j2", "release-notes.md.j2")
 
 CHANGELOG = """# Changelog
 
@@ -76,11 +101,7 @@ First.
 
 def with_release_files(root: Path, files: list[dict] | None = None, changelog: str | None = None) -> None:
     """Copy the real templates into the repo and write version files, as the workflow checkout has them."""
-    dest = root / ".github/release"
-    dest.mkdir(parents=True)
-    for name in ("changelog-entry.md", "release-notes.md"):
-        if (REPO / ".github/release" / name).exists():
-            shutil.copy(REPO / ".github/release" / name, dest / name)
+    dest = copy_release_files(root)
     files = files if files is not None else [{"path": "plugin.json", "field": "version"}]
     (dest / "version-files.json").write_text(json.dumps(files))
     if not (root / "plugin.json").exists():
@@ -93,23 +114,7 @@ def prepare(root: Path, version: str = "0.2.0", previous: str = "v0.1.0", date: 
                "--repo-url", REPO_URL)
 
 
-class NextVersionTest(unittest.TestCase):
-    V = commits_mod.Version(0, 9, 4)
-
-    def test_unknown_bump_is_refused(self) -> None:
-        with self.assertRaises(Stop) as ctx:
-            commits_mod.next_version(self.V, "huge", [])
-        self.assertIn("huge", str(ctx.exception))
-
-    def test_each_bump_resets_the_lower_parts(self) -> None:
-        got = [str(commits_mod.next_version(self.V, b, [])) for b in ("major", "minor", "patch")]
-        self.assertEqual(got, ["1.0.0", "0.10.0", "0.9.5"])
-
-    def test_auto_follows_the_commits(self) -> None:
-        fix = commits_mod.parse_header("fix: a (#1)")
-        self.assertEqual(str(commits_mod.next_version(self.V, "auto", [fix])), "0.9.5")
-
-
+@needs_commitizen
 class BumpFilesTest(unittest.TestCase):
     def test_bumps_the_listed_file_and_leaves_the_rest_alone(self) -> None:
         text = manifests.dump({"name": "x", "version": "0.1.0", "keywords": ["a"], "note": "é"})
@@ -177,12 +182,13 @@ class BumpFilesTest(unittest.TestCase):
         self.assertEqual(json.loads((root / "market/m.json").read_text())["plugins"][0]["version"], "0.2.0")
 
 
+@needs_commitizen
 class EntryTest(unittest.TestCase):
     def entry(self, *subjects: str, template: str | None = None) -> str:
         root = new_repo(self)
         with_release_files(root)
         if template is not None:
-            (root / ".github/release/changelog-entry.md").write_text(template)
+            (root / ".github/release/changelog-entry.md.j2").write_text(template)
         for s in subjects:
             commit(root, *s.split("||"))
         res = prepare(root)
@@ -206,6 +212,19 @@ class EntryTest(unittest.TestCase):
         self.assertIn("- **BREAKING** **x:** new shape (#5)", out)
         self.assertIn("- **BREAKING** big", out)
         self.assertLess(out.index("big"), out.index("tidy"))
+        self.assertLess(out.index("new shape"), out.index("tidy"))
+
+    def test_breaking_lines_are_ordered_by_type_then_oldest_first(self) -> None:
+        out = self.entry("refactor!: r1 (#2)", "feat!: f1 (#3)", "fix!: x1 (#4)", "feat!: f2 (#5)")
+        self.assertEqual(re.findall(r"(?m)^- \*\*BREAKING\*\* (.*)$", out), ["f1 (#3)", "f2 (#5)", "x1 (#4)", "r1 (#2)"])
+
+    def test_a_breaking_chore_with_a_scope_is_in_the_entry(self) -> None:
+        self.assertIn("- **BREAKING** **deps:** drop node 18 (#2)", self.entry("chore(deps)!: drop node 18 (#2)"))
+
+    def test_only_the_subject_is_a_change_not_the_body(self) -> None:
+        out = self.entry("fix: a (#2)||feat: this line is only in the body")
+        self.assertNotIn("only in the body", out)
+        self.assertNotIn("### Added", out)
 
     def test_chore_test_ci_docs_are_dropped(self) -> None:
         out = self.entry("feat: keep (#2)", "chore: a1 (#3)", "test: b1 (#4)", "ci: c1 (#5)", "docs: d1 (#6)",
@@ -221,7 +240,7 @@ class EntryTest(unittest.TestCase):
         self.assertIn("### Fixed", out)
 
     def test_uses_the_template_file(self) -> None:
-        out = self.entry("fix: a (#2)", template="## [{{version}}] - {{date}}\n\nCUSTOM\n\n{{sections}}\n")
+        out = self.entry("fix: a (#2)", template="{% for e in tree %}## [{{ e.version | replace('v', '') }}] - {{ date }}\n\nCUSTOM\n{% endfor %}")
         self.assertIn("CUSTOM", out)
 
     def test_date_format(self) -> None:
@@ -238,6 +257,7 @@ class EntryTest(unittest.TestCase):
         self.assertIn("- new (#2)", out.read_text())
 
 
+@needs_commitizen
 class InsertTest(unittest.TestCase):
     def test_entry_goes_above_the_latest_and_link_above_the_links(self) -> None:
         root = new_repo(self)
@@ -278,30 +298,48 @@ class InsertTest(unittest.TestCase):
 RELEASED_TWO = CHANGELOG.replace("## [0.1.0]", "## [0.2.0] - 2026-02-03\n\nNew.\n\n## [0.1.0]")
 
 
-class ChangelogModelTest(unittest.TestCase):
-    def test_parse_then_render_is_the_same_text(self) -> None:
-        self.assertEqual(changelog.parse(CHANGELOG).render(), CHANGELOG)
-        self.assertEqual(changelog.parse((REPO / "CHANGELOG.md").read_text()).render(),
-                         (REPO / "CHANGELOG.md").read_text())
+class ChangelogTextTest(unittest.TestCase):
+    def test_a_link_goes_above_the_other_links(self) -> None:
+        out = changelog.add_link(CHANGELOG, "[0.2.0]: u")
+        self.assertTrue(out.endswith("\n[0.2.0]: u\n[0.1.0]: https://github.com/o/r/releases/tag/v0.1.0\n"))
+        self.assertEqual(out.count("\n[0.2.0]: u"), 1)
 
-    def test_parse_splits_preamble_entries_and_links(self) -> None:
-        parsed = changelog.parse(CHANGELOG)
-        self.assertEqual(parsed.preamble, "# Changelog\n\nPreamble.")
-        self.assertEqual([e.version for e in parsed.entries], ["0.1.0"])
-        self.assertEqual(parsed.links, ["[0.1.0]: https://github.com/o/r/releases/tag/v0.1.0"])
-
-    def test_a_changelog_without_entries_or_links_gets_the_first_of_each(self) -> None:
-        out = changelog.parse("# Changelog\n").with_entry("## [0.1.0] - d\n\nx", "0.1.0").with_link("[0.1.0]: u").render()
-        self.assertEqual(out, "# Changelog\n\n## [0.1.0] - d\n\nx\n\n[0.1.0]: u\n")
+    def test_a_changelog_without_links_gets_the_first_one_at_the_end(self) -> None:
+        self.assertEqual(changelog.add_link("# Changelog\n\n## [0.1.0] - d\n\nx\n", "[0.1.0]: u"),
+                         "# Changelog\n\n## [0.1.0] - d\n\nx\n\n[0.1.0]: u\n")
 
     def test_entry_for_stops_before_the_next_entry_and_the_links(self) -> None:
-        parsed = changelog.parse(RELEASED_TWO)
-        self.assertEqual(parsed.entry_for("0.2.0"), "## [0.2.0] - 2026-02-03\n\nNew.\n")
-        self.assertTrue(parsed.entry_for("0.1.0").endswith("- Thing.\n"))
+        self.assertEqual(changelog.entry_for(RELEASED_TWO, "0.2.0"), "## [0.2.0] - 2026-02-03\n\nNew.\n")
+        self.assertTrue(changelog.entry_for(RELEASED_TWO, "0.1.0").endswith("- Thing.\n"))
         with self.assertRaises(Stop):
-            parsed.entry_for("9.9.9")
+            changelog.entry_for(RELEASED_TWO, "9.9.9")
+
+    def test_has_entry_matches_the_whole_version(self) -> None:
+        self.assertTrue(changelog.has_entry(RELEASED_TWO, "0.2.0"))
+        self.assertFalse(changelog.has_entry(RELEASED_TWO, "0.2"))
+        self.assertFalse(changelog.has_entry(RELEASED_TWO, "0.2.00"))
 
 
+class DependenciesTest(unittest.TestCase):
+    def test_commitizen_is_installed_in_ci(self) -> None:
+        if HAVE_COMMITIZEN:
+            return
+        if os.environ.get("CI"):
+            self.fail(f"commitizen is not installed: run the tests with `{INSTALL}`")
+        self.skipTest(f"commitizen is not installed: run the tests with `{INSTALL}`")
+
+    def test_plan_without_commitizen_says_how_to_install_it(self) -> None:
+        root = new_repo(self)
+        with_release_files(root)
+        commit(root, "fix: a (#2)")
+        # -S leaves out site-packages, so commitizen cannot be imported
+        res = subprocess.run([sys.executable, "-S", str(SCRIPT), "plan", "--root", str(root)],
+                             capture_output=True, text=True)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("pip install --require-hashes -r .github/release/requirements.txt", res.stderr)
+
+
+@needs_commitizen
 class BumpTest(unittest.TestCase):
     def plan(self, root: Path, bump: str = "auto") -> dict[str, str]:
         res = run(root, "plan", "--bump", bump)
@@ -377,6 +415,7 @@ class BumpTest(unittest.TestCase):
         self.assertEqual(self.plan(root)["version"], "0.1.1")
 
 
+@needs_commitizen
 class PlanTest(unittest.TestCase):
     def test_plan_changes_nothing_in_the_repo(self) -> None:
         root = new_repo(self)
@@ -488,6 +527,7 @@ class VerifyTest(unittest.TestCase):
         self.assertIn("v0.2.0 already exists", res.stderr)
 
 
+@needs_commitizen
 class NotesTest(unittest.TestCase):
     def notes(self, root: Path) -> str:
         res = run(root, "notes", "--version", "0.2.0", "--repo", "o/r")

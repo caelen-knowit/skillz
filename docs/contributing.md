@@ -69,8 +69,8 @@ changes what the skill does.
 ## Run the check
 
 The full check is `python3 -m unittest discover -s tests`, run from the repo root. It needs
-Python 3 (3.10+), bash, git and jq, plus the pinned packages of the release script (commitizen and
-Jinja2, see Releases): no network once they are installed, no `gh` (the scripts' tests put a fake
+Python 3 (3.10+), bash, git and jq, plus the pinned packages of the release script (commitizen
+and its dependencies, see Releases): no network once they are installed, no `gh` (the scripts' tests put a fake
 `gh` on PATH) and no git identity. CI installs the packages with
 `pip install --require-hashes -r .github/release/requirements.txt`, then runs the same command on
 every pull request (any base branch, so stacked PRs too) and on every push to `main`; a red check
@@ -100,35 +100,41 @@ Changes go through PR review. Don't bump `version` in a feature or fix PR, and d
 ## Releases
 
 A maintainer starts a release on demand; nothing is pushed directly to `main` and nothing runs on a
-schedule. The flow has two stages in one workflow:
+schedule. The flow has two stages in one workflow (`.github/workflows/release.yml`):
 
 1. **Run the workflow by hand** (Actions, "release", from `main`) with a `bump` input: `auto`
    (default), `patch`, `minor` or `major`. It works out the version from the squash-merged PR
    titles since the last `v*` tag, bumps the version files, writes a changelog entry, runs the
    full check and opens a `chore(release): <version>` PR from `chore/release-<version>`, authored
-   by the release GitHub App. If nothing is releasable, the full check fails, the tag already
-   exists or a version file does not match, it changes nothing and says why in the run summary.
-2. **A human reviews and merges that PR.** Edit `CHANGELOG.md` in the PR if the entry needs it;
-   the merged entry becomes the release notes. On merge the workflow checks the result again,
-   tags `v<version>` on the merge commit and publishes the GitHub release.
+   by the release GitHub App. If nothing is releasable or the full check fails, it changes nothing
+   and says why in the run summary. An explicit `patch`, `minor` or `major` forces a release only
+   when something is releasable; with `auto` the commits decide.
+2. **A human reviews and merges that PR.** Edit `CHANGELOG.md` in the PR if the entry needs it.
+   On merge the workflow checks that the version files and `CHANGELOG.md` hold the version, runs the
+   full check, tags `v<version>` on the merge commit and publishes the GitHub release; GitHub
+   generates the release notes (`gh release create --generate-notes`).
 
 With `auto`, `fix` gives a patch, `feat` a minor, and a breaking change (`!` in the title or a
-`BREAKING CHANGE:` line in the body) a minor while the version is 0.x, a major from 1.0. `auto`
-never produces 1.0.0; choose `major` by hand for that. This reads `main`'s first-parent history, so
-it needs squash merge with the PR title as the commit subject (a repository setting).
+`BREAKING CHANGE:` footer) a minor while the version is 0.x (`major_version_zero`), so `auto`
+never produces 1.0.0; choose `major` by hand for that, then remove `major_version_zero` from
+`cz.json`. The repository allows squash merges only, with the PR title as the commit subject
+(a repository setting): commitizen reads the commit subjects since the last tag with its own
+conventional-commit rules, and `CHANGELOG.md` is in its own format (`## v0.2.0 (2026-12-02)`,
+then `### Added`, `### Fixed`, `### Changed`), so a release inserts the new entry above the
+latest one.
 
-The pieces, all in `.github/release/`:
+The pieces:
 
-- [release.py](../.github/release/release.py): the command line of the script (`plan`, `prepare`, `verify`, `notes`; reasons to stop go to stderr, exit codes 0, 1, 10 nothing to release, 11 verify failed), tested in `tests/test_release.py`. It uses [commitizen](https://commitizen-tools.github.io/commitizen/) for two things: the next version (`cz bump --get-next`) and rendering the new changelog entry from a Jinja template. Its siblings do the rest: [repo_cz.py](../.github/release/repo_cz.py) (runs commitizen with this repo's rules: only first-parent commits count, `type(scope)!:` is always read, a body counts only through its `BREAKING CHANGE:` lines), [cz.toml](../.github/release/cz.toml) (commitizen's settings), [changelog.py](../.github/release/changelog.py) (the compare link, and cutting one version's entry out of `CHANGELOG.md`), [manifests.py](../.github/release/manifests.py) (reads `version-files.json`, bumps a field; refuses a file not in `json.dumps(indent=2)` style rather than reformat it), [git_repo.py](../.github/release/git_repo.py) (the only module that runs git) and [errors.py](../.github/release/errors.py) (`Stop`, `ExitCode`).
+- [cz.json](../cz.json): the one settings file ([commitizen](https://commitizen-tools.github.io/commitizen/) finds it at the repo root): tag format `v$version`, the change types, and `version_files`, the files that carry the version (`path:regex`, today `plugins/ai/.claude-plugin/plugin.json:"version"`). Add a manifest there and the next release bumps it, with no code change.
+- [release.py](../.github/release/release.py): a thin wrapper the workflow calls. `plan` (the next version, `cz bump --get-next`; exit 10 and a reason on stderr if nothing is releasable), `prepare` (`cz bump --version-files-only --changelog`: no commit, no tag) and `verify` (exit 11 and the reasons unless the version files and `CHANGELOG.md` hold the version). Tested in `tests/test_release.py` against throwaway git repos.
 - [requirements.in](../.github/release/requirements.in) and [requirements.txt](../.github/release/requirements.txt): the one direct dependency (`commitizen==4.20.1`) and the lock with every package and its hashes. Install with `pip install --require-hashes -r .github/release/requirements.txt` (Python 3.10 or newer). To update: change `requirements.in`, then `uv pip compile --generate-hashes --python-version 3.10 .github/release/requirements.in -o .github/release/requirements.txt`, and commit both.
-- [version-files.json](../.github/release/version-files.json): the files that carry the version, as `{path, field}` entries (`field` is a dotted path such as `version` or `plugins.0.version`). Add a manifest here and the next release bumps it.
-- [changelog-entry.md.j2](../.github/release/changelog-entry.md.j2): the Jinja template of one changelog entry (Added for `feat`, Fixed for `fix`, Changed for breaking changes, marked **BREAKING** and ordered by type, then `perf` and `refactor`).
-- [release-notes.md.j2](../.github/release/release-notes.md.j2): the Jinja template of the GitHub release body (the version's entry from the merged `CHANGELOG.md`, install and upgrade commands, link to the changelog).
-- `release-workflow.yml.draft`: the workflow. Agents may not write `.github/workflows/`, so a human moves it with `git mv .github/release/release-workflow.yml.draft .github/workflows/release.yml`.
+
+Try it locally without changing anything (needs `uv`):
+`uv run --no-project --with-requirements .github/release/requirements.txt python3 .github/release/release.py plan --bump auto`.
 
 One-time setup by a human: create a GitHub App with Contents and Pull requests read and write,
 installed on this repo only; add the repository variable `RELEASE_APP_ID` and the secret
-`RELEASE_APP_PRIVATE_KEY`; move the workflow as above; require the `check` status on `main`.
+`RELEASE_APP_PRIVATE_KEY`; allow squash merges only; require the `check` status on `main`.
 The App token (not `GITHUB_TOKEN`) opens the PR so that `check` runs on it.
 
 Publishing a tag and a release is not undone by reverting the PR: delete the release and the tag

@@ -23,30 +23,41 @@ def _clean(text: str) -> list[str]:
 
 
 class ChangelogTest(unittest.TestCase):
+    """CHANGELOG.md is in commitizen's own format, so `cz bump --changelog` inserts above the top entry."""
+
     def setUp(self) -> None:
         self.text = (ROOT / "CHANGELOG.md").read_text()
 
     def test_format(self) -> None:
-        self.assertIn("keepachangelog.com/en/1.1.0", self.text)
+        self.assertNotIn("keepachangelog", self.text)
         self.assertNotIn("Unreleased", self.text)
-        self.assertRegex(self.text, r"(?m)^## \[0\.1\.0\] - 2026-11-30$")
+        self.assertRegex(self.text, r"(?m)^## v0\.1\.0 \(2026-11-30\)$")
         self.assertRegex(self.text, r"(?m)^### Added$")
-        self.assertNotRegex(self.text, r"(?m)^### Features$")
-        self.assertRegex(
-            self.text,
-            r"(?m)^\[0\.1\.0\]: https://github\.com/caelen-knowit/skillz/releases/tag/v0\.1\.0$",
-        )
+        self.assertNotRegex(self.text, r"(?m)^\[0\.1\.0\]: ")
+        self.assertTrue(self.text.startswith("## v0.1.0 (2026-11-30)\n"))
 
 
-class VersionFilesTest(unittest.TestCase):
-    def test_lists_plugin_json_and_it_has_a_version(self) -> None:
-        entries = json.loads((RELEASE / "version-files.json").read_text())
-        self.assertIn({"path": "plugins/ai/.claude-plugin/plugin.json", "field": "version"}, entries)
-        for e in entries:
-            data = json.loads((ROOT / e["path"]).read_text())
-            for seg in e["field"].split("."):
-                data = data[int(seg)] if isinstance(data, list) else data[seg]
-            self.assertRegex(data, r"^\d+\.\d+\.\d+$")
+class CzConfigTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.cz = json.loads((ROOT / "cz.json").read_text())["commitizen"]
+
+    def test_plugin_json_is_a_version_file_and_has_a_version(self) -> None:
+        self.assertIn('plugins/ai/.claude-plugin/plugin.json:"version"', self.cz["version_files"])
+        for entry in self.cz["version_files"]:
+            path, _, pattern = entry.partition(":")
+            self.assertRegex((ROOT / path).read_text(), r'%s: "\d+\.\d+\.\d+"' % pattern)
+
+    def test_builtin_rules_and_changelog_with_v_tags_below_1_0(self) -> None:
+        self.assertEqual(self.cz["name"], "cz_conventional_commits")
+        self.assertEqual(self.cz["tag_format"], "v$version")
+        self.assertTrue(self.cz["major_version_zero"])
+        self.assertEqual(self.cz["changelog_file"], "CHANGELOG.md")
+        self.assertEqual(self.cz["change_type_map"]["feat"], "Added")
+
+    def test_nothing_custom_is_left(self) -> None:
+        for name in ("repo_cz.py", "manifests.py", "changelog.py", "version-files.json", "cz.toml",
+                     "changelog-entry.md.j2", "release-notes.md.j2"):
+            self.assertFalse((RELEASE / name).exists(), name)
 
     def test_marketplace_json_has_no_version(self) -> None:
         market = (ROOT / ".claude-plugin/marketplace.json").read_text()
@@ -125,11 +136,8 @@ class ReleaseWorkflowTest(unittest.TestCase):
 
     def test_release_creates_tag_and_release_on_the_merge_commit(self) -> None:
         self.assertIn("ref: ${{ github.event.pull_request.merge_commit_sha }}", self.release)
-        self.assertRegex(
-            self.release,
-            r'gh release create "v\$V" --target "\$SHA" --title "v\$V" --notes-file "\$RUNNER_TEMP/notes\.md"')
+        self.assertRegex(self.release, r'gh release create "v\$V" --target "\$SHA" --title "v\$V"')
         self.assertIn("GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}", self.release)
-        self.assertIn("release.py notes", self.release)
 
     def test_full_check_runs_before_push_and_before_tag(self) -> None:
         p = self.prepare
@@ -155,15 +163,6 @@ class ReleaseWorkflowTest(unittest.TestCase):
             self.assertNotIn("github.event.pull_request.title", run)
             self.assertNotIn("inputs.bump", run)
 
-    def test_templates_hold_the_install_commands(self) -> None:
-        notes = (RELEASE / "release-notes.md.j2").read_text()
-        for cmd in ("/plugin marketplace add caelen-knowit/skillz", "/plugin install ai@skillz",
-                    "/plugin marketplace update skillz", "{{ entry }}", "{{ version }}", "{{ repo }}"):
-            self.assertIn(cmd, notes)
-        entry = (RELEASE / "changelog-entry.md.j2").read_text()
-        for ph in ("entry.version", "{{ date }}", "tree"):
-            self.assertIn(ph, entry)
-
     def test_dependencies_are_pinned_with_hashes(self) -> None:
         reqs = (RELEASE / "requirements.in").read_text().split()
         self.assertEqual(reqs, ["commitizen==4.20.1"])
@@ -184,13 +183,13 @@ class DocsTest(unittest.TestCase):
         text = (ROOT / "docs/contributing.md").read_text()
         section = self.section(text, "Releases")
         for path in sorted(RELEASE.iterdir()):
-            if path.is_file() and path.name != "release-workflow.yml.draft":
+            if path.is_file():
                 self.assertIn(f"(../.github/release/{path.name})", section)
-        for name in ("release.py", "version-files.json", "changelog-entry.md.j2", "release-notes.md.j2",
-                     "requirements.txt"):
-            self.assertTrue((RELEASE / name).is_file())
-        self.assertIn("release-workflow.yml.draft", section)
-        for word in ("bump", "auto", "squash", "RELEASE_APP_ID", "RELEASE_APP_PRIVATE_KEY"):
+        self.assertTrue((RELEASE / "release.py").is_file())
+        self.assertTrue((RELEASE / "requirements.txt").is_file())
+        for word in ("cz.json", "release.yml", "generate-notes", "squash"):
+            self.assertIn(word, section)
+        for word in ("bump", "auto", "RELEASE_APP_ID", "RELEASE_APP_PRIVATE_KEY"):
             self.assertIn(word, section)
 
     def test_contributing_has_no_unreleased_note(self) -> None:
@@ -201,7 +200,7 @@ class DocsTest(unittest.TestCase):
     def test_agents_release_section_names_the_workflow_and_version_files(self) -> None:
         text = (ROOT / "AGENTS.md").read_text()
         section = self.section(text, "Release")
-        self.assertIn(".github/release/version-files.json", section)
+        self.assertIn("cz.json", section)
         self.assertIn("release.yml", section)
         self.assertIn("chore(release)", section)
         self.assertNotIn("Unreleased", text)

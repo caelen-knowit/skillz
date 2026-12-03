@@ -42,7 +42,10 @@ Recommended: <your recommended answer>
 Recommended: <your recommended answer>
 ```
 
-Word each question so that "yes" accepts your recommended answer.
+Word each question so that "yes" accepts your recommended answer: put the recommendation in the
+question ("Should the export cover every order, all time?"), not an open "What should it cover?".
+Then the user can settle a whole round with "yes to all but Q3", which keeps rounds fast; an open
+question makes them write an answer from scratch even when they agree with you.
 
 Each round the user answers reshapes the tree: settled decisions push the frontier outward and
 unblock the questions that depended on them. Recompute the frontier and ask the next round. A

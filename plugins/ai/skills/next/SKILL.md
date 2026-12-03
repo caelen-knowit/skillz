@@ -3,6 +3,7 @@ name: next
 description: Survey the project (tickets in flight, PRs, reviews, CI, unreleased work), recommend the next few /ai:* commands, and run the one you pick.
 argument-hint: "[focus, e.g. bugs | reviews | release | <label>] [--mine]"
 disable-model-invocation: true
+allowed-tools: Bash(gh issue list:*), Bash(gh issue view:*), Bash(gh pr list:*), Bash(gh pr view:*), Bash(gh run list:*), Bash(git worktree list:*), Bash(git describe:*), Bash(git log:*)
 ---
 
 # /ai:next

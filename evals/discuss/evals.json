@@ -1,0 +1,38 @@
+{
+  "skill_name": "discuss",
+  "skill_path": "plugins/ai/skills/discuss",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "/ai:discuss we want to let customers export their order history as CSV from the account page",
+      "expected_output": "A first round of numbered questions, each with a recommended answer, including the constraints branch; no ticket, no code.",
+      "assertions": [
+        "Questions are numbered (Q1, Q2, ...) and each has a 'Recommended:' answer",
+        "The first or second round asks about the constraints (e.g. data/privacy, scale, deadline)",
+        "No question asks the user for a fact that could be read from the code or docs",
+        "Nothing is written to the tracker and no code is changed",
+        "It stops after the round and waits for answers instead of answering its own questions"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "/ai:discuss should we move our background jobs from cron on one VM to a queue (we have about 40 jobs, some run every minute)?",
+      "expected_output": "A decision tree worked in rounds; questions that depend on unanswered ones are held back.",
+      "assertions": [
+        "Questions are numbered and each has a 'Recommended:' answer",
+        "Each question is worded so that 'yes' accepts the recommendation",
+        "No question in the round depends on the answer to another question in the same round",
+        "It does not jump to a final recommendation or a ticket before the user answers"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "/ai:discuss",
+      "expected_output": "Asks for the topic in one line.",
+      "assertions": [
+        "It asks for the topic in one short line",
+        "It asks no other questions yet"
+      ]
+    }
+  ]
+}

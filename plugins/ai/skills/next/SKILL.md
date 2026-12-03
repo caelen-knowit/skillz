@@ -1,22 +1,23 @@
 ---
 name: next
-description: The orchestrator. Surveys the whole project — tickets in flight by phase status, open PRs, review requests, issues, CI on the base branch, unreleased commits — recommends the next few things to do with the exact /ai:* command for each, and on the user's pick runs that command's steps. Use when the user runs /ai:next.
+description: Survey the project (tickets in flight, PRs, reviews, CI, unreleased work), recommend the next few /ai:* commands, and run the one you pick.
 argument-hint: "[focus, e.g. bugs | reviews | release | <label>] [--mine]"
 disable-model-invocation: true
+allowed-tools: Bash(gh issue list:*), Bash(gh issue view:*), Bash(gh pr list:*), Bash(gh pr view:*), Bash(gh run list:*), Bash(git worktree list:*), Bash(git describe:*), Bash(git log:*)
 ---
 
 # /ai:next
 
 Arguments: `$ARGUMENTS`
 
-**Tracker:** the commands below are for GitHub Issues. With `tracker: local` in the project facts, do the same on the ticket files: "Local markdown tracker" in `${CLAUDE_PLUGIN_ROOT}/conventions.md` and `docs/agents/issue-tracker.md`.
+**Tracker:** the `gh` commands below are for GitHub Issues; with `tracker: local`, see "Local markdown tracker" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`.
 
 Answer "what should I do next?" for the project, not just the current branch (that is
 `/ai:implement` with no arguments). Read-only until the user picks an action.
 
 ## 1. Survey
 
-Read the project facts (`docs/agents/ai.json`, else the "Agent workflow contract" in `AGENTS.md`; see Project facts in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) (base branch; missing → `main`, say so
+Read the project facts ("Project facts" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) (base branch; missing → `main`, say so
 once). Then collect, ignoring commands that fail (no `gh` login, no remote, no tags) and
 saying what was unavailable:
 

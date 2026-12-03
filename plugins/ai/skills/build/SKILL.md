@@ -1,6 +1,6 @@
 ---
 name: build
-description: BUILD phase. Opens (or reuses) the ticket's git worktree on a conventionally named branch from the latest base (or stacked on the unmerged branch of the ticket that blocks it), then has the developer implement the approved plan test first with a debugging loop, re-checks its claims and the full check. No approval stop: stops only at checkpoints (a step that can't be undone, uncertainty, the same failure after 3 fix attempts), and logs the decision to go on. Use when the user runs /ai:build.
+description: BUILD phase: implement the approved plan test first in the ticket's own worktree, then re-check the developer's claims and the full check.
 argument-hint: "[issue# | description] [--type feature|fix|chore]"
 disable-model-invocation: true
 ---
@@ -17,7 +17,7 @@ a `## Bug reproduction` record for a bug, the full check passing when re-run in 
 
 The work happens in the ticket's own worktree, so the main checkout stays untouched.
 
-1. Read the project facts (`docs/agents/ai.json`, else the "Agent workflow contract" in `AGENTS.md`; see Project facts in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) for the base
+1. Read the project facts ("Project facts" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) for the base
    branch, the full check, the files to copy into new worktrees and the worktree setup. Neither
    has them: say so once, use base `main`, and suggest `/ai:setup`. The task: the
    arguments; none on a ticket branch, the issue number in the branch name (`feature/42-...`);
@@ -90,7 +90,8 @@ the full check at most 3 times and never weakens a test to get there.
 
 ## Check its claims
 
-In `WORKDIR`, in this thread, without a subagent:
+The developer's `done` is a claim, and a check it ran itself can't catch its own mistake, so this
+thread checks it again. In `WORKDIR`, in this thread, without a subagent:
 
 1. `git status --short` is empty and `git log --oneline origin/<BASE>..HEAD` lists commits.
 2. Run the project's full check command yourself. Show the last lines of its output.
@@ -108,7 +109,7 @@ treat the run as `failing` whatever the developer reported.
 
 ## By size
 
-Every size runs this phase: test first, the full check, the claim check. Read the size from the `Size:` line in `plan.md` (missing: Normal); "Levels and sizes" in `${CLAUDE_PLUGIN_ROOT}/conventions.md` defines it.
+Every size runs this phase: test first, the full check, the claim check. Size: "Levels and sizes" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`.
 
 - Small: one red/green cycle per behaviour, the full check at the end; a bug keeps its reproducing test commit.
 - Normal: as described above.

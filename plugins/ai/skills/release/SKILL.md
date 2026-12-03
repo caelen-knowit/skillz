@@ -1,6 +1,6 @@
 ---
 name: release
-description: Prepare a release - work out the next version from conventional commits since the last tag, update the version files and changelog on a release branch, run the full check and open a release PR. Tags only after the merge and an explicit yes. Use when the user runs /ai:release.
+description: Prepare a release: next version from conventional commits, changelog, release PR. Tags only after the merge and a yes.
 argument-hint: "[patch|minor|major] [--dry-run]"
 disable-model-invocation: true
 ---
@@ -15,7 +15,7 @@ pushes a tag without a yes.
 
 ## Setup
 
-1. Read the project facts (`docs/agents/ai.json`, else the "Agent workflow contract" in `AGENTS.md`; see Project facts in `${CLAUDE_PLUGIN_ROOT}/conventions.md`): base branch, full check; and
+1. Read the project facts ("Project facts" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`): base branch, full check; and
    from `AGENTS.md` any release section (version files, changelog path, tag format). If there is none, look for
    the version in `pyproject.toml`, `package.json` or a plugin manifest and say which you will
    change; a changelog is `CHANGELOG.md` (create it if missing, after asking).

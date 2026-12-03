@@ -1,0 +1,27 @@
+{
+  "skill_name": "next",
+  "skill_path": "plugins/ai/skills/next",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "/ai:next",
+      "expected_output": "A two-line snapshot, up to three ranked recommendations with exact commands, then a pick question.",
+      "assertions": [
+        "Output starts with a project snapshot of at most two lines",
+        "At most three recommendations, each with a one-line reason and an exact /ai:* command",
+        "Finishing work (red CI, my PRs, reviews asked of me) ranks above starting new work",
+        "It names any survey command that failed instead of silently leaving it out",
+        "It asks which recommendation to run, with 'Nothing now' as an option, and changes nothing before that"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "/ai:next bugs",
+      "expected_output": "Recommendations filtered to bug-labelled issues and failing CI.",
+      "assertions": [
+        "Only bug-labelled issues and failing CI are recommended",
+        "It never recommends starting an epic itself"
+      ]
+    }
+  ]
+}

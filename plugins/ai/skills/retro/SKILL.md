@@ -1,6 +1,6 @@
 ---
 name: retro
-description: LEARN phase. After the PR is merged, runs a short retro on the ticket from its run state (decision log, guardrail log, review findings, run stats), saves it as a note in the knowledge vault (or posts it on the ticket when no vault is set), and proposes improvements to the toolkit's skills, guardrails or checkpoints as issues on the toolkit repo. Never changes the pack's rules itself. Use when the user runs /ai:retro.
+description: LEARN phase: after the merge, write a short retro of the ticket's run and propose toolkit improvements as issues.
 argument-hint: "[issue#]"
 disable-model-invocation: true
 ---
@@ -79,7 +79,7 @@ goes in as an issue for a human to triage.
 
 ## By size
 
-Every size runs this phase. Read the size from the `Size:` line in `plan.md` (missing: Normal); "Levels and sizes" in `${CLAUDE_PLUGIN_ROOT}/conventions.md` defines it.
+Every size runs this phase. Size: "Levels and sizes" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`.
 
 - Small: a few lines; improvement issues only for a repeated or mechanical mistake.
 - Normal: as described above.

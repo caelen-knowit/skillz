@@ -1,0 +1,39 @@
+{
+  "skill_name": "spec",
+  "skill_path": "plugins/ai/skills/spec",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "/ai:spec bug the date picker on the booking form lets you pick dates in the past and then the API returns a 500",
+      "expected_output": "A bug ticket draft in the toolkit's bug template, problem and observable criteria, no solution, then Create/Edit/Cancel.",
+      "assertions": [
+        "The draft uses the headings of templates/issue-bug.md",
+        "Acceptance criteria are checkboxes and each is observable (no 'should work well')",
+        "The body states the problem, not a solution (no code, no implementation steps)",
+        "It ends with a Create / Edit / Cancel question and creates nothing before an answer",
+        "It says which template it used"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "/ai:spec let admins invite teammates by email; invites expire after 7 days",
+      "expected_output": "A feature ticket draft with Definition of Done filled from the default.",
+      "assertions": [
+        "It chooses the type 'feature' and says so",
+        "The draft has a Definition of Done section with one checkbox per item from the default Definition of Done",
+        "There is no Definition of Ready section (none given by the user or the project facts)",
+        "The 7-day expiry appears as an observable acceptance criterion",
+        "It ends with a Create / Edit / Cancel question and creates nothing before an answer"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "/ai:spec",
+      "expected_output": "Asks for a description.",
+      "assertions": [
+        "It asks for a description",
+        "It drafts nothing and creates nothing"
+      ]
+    }
+  ]
+}

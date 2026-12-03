@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Other
+
+- The `/` menu descriptions of the typed-only commands and the plugin description are one short
+  line each; the rules stay in the skill bodies.
+- Skills point to `conventions.md` for where the project facts live, how the local tracker
+  works and how size is read, instead of repeating it.
+- `/ai:ship`'s clean-up steps are numbered 1 to 6 (were 0, 0a, 1 to 4), and BUILD, REVIEW,
+  SHIP and `/ai:implement` say why behind four rules: the claim check, the reviewer never seeing
+  the plan, no rebase in a stack, and passing paths to agents.
+- `/ai:next` pre-approves the read-only `gh` and `git` commands of its survey (`allowed-tools`).
+- `/ai:discuss` words each question so that "yes" accepts the recommended answer, with an
+  example and the reason.
+- `evals/` holds behaviour evals for `discuss`, `spec` and `next` in the skill-creator format.
+
 ## 0.1.0 (2026-11-30)
 
 First public release of the `ai` plugin in the `skillz` marketplace. Install with

@@ -52,7 +52,7 @@ after VERIFY.
 1. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/phase.sh" enter review --issue <n> --state-dir <STATE_DIR>`.
 2. Spawn `ai:reviewer` and `ai:spec-reviewer` **in parallel** (two Agent calls in one message).
    Reviewer: `WORKDIR`, `STATE_DIR`, `BASE`, `CONVENTIONS` (`${CLAUDE_PLUGIN_ROOT}/conventions.md`,
-   a rules file) and `SIZE` (`Small`, `Normal` or `Large`, read from `plan.md`; missing: Normal), one word and never the plan — **no task, no plan text**. Spec reviewer: `WORKDIR`, `STATE_DIR`, `BASE`, `CONVENTIONS` and the task, no `SIZE`, no plan. They write `review.md` and `spec-review.md`.
+   a rules file) and `SIZE` (`Small`, `Normal` or `Large`, read from `plan.md`; missing: Normal), one word and never the plan — **no task, no plan text**, because a reviewer that knows the plan checks the code against it and misses what the plan got wrong. Spec reviewer: `WORKDIR`, `STATE_DIR`, `BASE`, `CONVENTIONS` and the task, no `SIZE`, no plan. They write `review.md` and `spec-review.md`.
 3. **No review stop.** Show the spec reviewer's criteria table and the security and
    weakened-tests counts in a few lines, and the pre-existing count on its own line
    (`pre-existing <n>`; a pre-existing `blocker` is shown first, still not blocking), apart from the findings below.
@@ -98,7 +98,7 @@ change on the branch.
 
 ## PR or branch review: setup
 
-1. Read the project facts (`docs/agents/ai.json`, else the "Agent workflow contract" in `AGENTS.md`; see Project facts in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) (base branch, full check,
+1. Read the project facts ("Project facts" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) (base branch, full check,
    never-read paths). Missing: say so once and use base `main`.
 2. Target: a number is a PR, a name is a branch. Refuse a review of the base branch itself.
    PR: `gh pr view <n> --json number,headRefName,baseRefName,author,state,isDraft`. Refuse a
@@ -189,7 +189,7 @@ Never approve, never merge, never enable auto-merge.
 
 ## By size
 
-Every size runs this phase, including the security pass and the weakened-tests rule. The reviewers never see the plan: the reviewer is told only the size word (`SIZE`), never the plan, and the size also changes what this skill does with their findings. Read the size from the `Size:` line in `plan.md` (missing: Normal); "Levels and sizes" in `${CLAUDE_PLUGIN_ROOT}/conventions.md` defines it.
+Every size runs this phase, including the security pass and the weakened-tests rule. The reviewers never see the plan: the reviewer is told only the size word (`SIZE`), never the plan, and the size also changes what this skill does with their findings. Size: "Levels and sizes" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`.
 
 - Small: fix `major` and worse; the rest is reported. The reviewer ignores nits and does not run the structure check on files with only a few changed lines.
 - Normal: as described above.

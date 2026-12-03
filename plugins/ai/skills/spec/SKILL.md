@@ -1,6 +1,6 @@
 ---
 name: spec
-description: DEFINE phase. Draft a GitHub issue (feature, bug, chore, spike, docs or epic) in the toolkit's own template from an idea, bug report or the conversation, show it for approval, then create it and set its phase status. Uses the project's GitHub template only when asked. States the problem and acceptance criteria, never the solution. Use when the user runs /ai:spec.
+description: DEFINE phase: turn an idea, bug report or the conversation into a ticket with observable acceptance criteria, shown for approval before it is created.
 argument-hint: "[feature|bug|chore|spike|docs|epic] [--project-template] <idea, bug report or context>"
 disable-model-invocation: true
 ---
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Arguments: `$ARGUMENTS`
 
-**Tracker:** the commands below are for GitHub Issues. With `tracker: local` in the project facts, do the same on the ticket files: "Local markdown tracker" in `${CLAUDE_PLUGIN_ROOT}/conventions.md` and `docs/agents/issue-tracker.md`.
+**Tracker:** the `gh` commands below are for GitHub Issues; with `tracker: local`, see "Local markdown tracker" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`.
 
 **Exit condition:** a ticket in the tracker with observable acceptance criteria, status
 `phase:define`. Next phase: `/ai:plan <n>` (or `/ai:implement <n>`, which runs PLAN to LEARN).
@@ -36,7 +36,7 @@ exists happens in `/ai:discuss`, before this command; this command turns the res
    that type, or the closest one (and say so), and fall back to the plugin's if there is none.
    Say which template you used.
 3. Feature only, Definition of Ready and Definition of Done: fill each from what the user gave,
-   else from the Definition of Ready / Done in the project facts (`docs/agents/ai.json`, else the "Agent workflow contract" in `AGENTS.md`; see Project facts in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) (one checkbox per item).
+   else from the Definition of Ready / Done in the project facts ("Project facts" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) (one checkbox per item).
    No Definition of Ready from either: remove that section. No Definition of Done from either:
    fill it from the Default Definition of Done in `${CLAUDE_PLUGIN_ROOT}/conventions.md`, one
    checkbox per item. Other types never get these sections.

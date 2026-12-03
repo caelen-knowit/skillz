@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Run a ticket from its current phase to the end - PLAN, BUILD, VERIFY, REVIEW, SHIP, then LEARN after the merge - by following each phase skill in turn. Stops only at checkpoints (can't be undone, uncertain, stuck, critical review finding) and at the project preset's fixed stops (supervised - plan approval and merge; autonomous - merge only), and logs every decision made without asking. Reads where the ticket is (its phase status in the tracker plus the local run state) and continues from there, so it resumes after a pause. With no task, continues the current ticket branch. Use when the user runs /ai:implement.
+description: Run a ticket from its current phase through PLAN, BUILD, VERIFY, REVIEW and SHIP (LEARN after the merge), stopping only at checkpoints and the preset's stops. Resumes where it left off.
 argument-hint: "[issue# | description] [--preset supervised|autonomous] [--skip plan,review] [--only <phase>] [--from <phase>] [--status]"
 disable-model-invocation: true
 ---
@@ -31,7 +31,8 @@ presets: "Checkpoints, presets and the decision log" in `${CLAUDE_PLUGIN_ROOT}/c
 You can't call other `/ai:*` commands directly: read each phase's `SKILL.md` and follow it
 exactly as if the user had typed it, with the paths below, including its checkpoints and the
 preset's stops. Spawn agents with the Agent tool; pass paths, mode and task, **never file
-contents**. Keep only each agent's short return in this thread; show it to the user with the
+contents**: each agent reads the current files itself, and this thread's context has to last the
+whole run. Keep only each agent's short return in this thread; show it to the user with the
 path of the file it wrote.
 
 ## 1. Where the ticket is
@@ -40,7 +41,7 @@ path of the file it wrote.
    branch the issue number in the branch name (`feature/42-...`), else the title in `plan.md`;
    on the base or a protected branch (`echo "$AI_PROTECTED_BRANCHES"`, default `main,master`)
    ask for one (suggest `/ai:spec` or `/ai:next` if there is none).
-2. Setup: read the project facts (`docs/agents/ai.json`, else the "Agent workflow contract" in `AGENTS.md`; see Project facts in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) (base branch, full check); none: base `main`, and suggest `/ai:setup`. Run
+2. Setup: read the project facts ("Project facts" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) (base branch, full check); none: base `main`, and suggest `/ai:setup`. Run
    `/ai:build`'s "Worktree" steps with the task: it reuses the ticket's worktree if one exists
    and gives `WORKDIR`, `STATE_DIR`, `CONVENTIONS`, `BASE`, `BRANCH`. An `epic` is refused there:
    offer `/ai:plan <n>` to split it. Then read the phase:

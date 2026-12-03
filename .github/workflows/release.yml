@@ -114,7 +114,7 @@ jobs:
           APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
           VERSION: ${{ steps.plan.outputs.version }}
 
-  # Stage 2: merging the release PR tags the merge commit and publishes the GitHub release.
+  # Stage 2: merging the release PR tags its squash commit and publishes the GitHub release.
   release:
     if: >-
       github.event_name == 'pull_request' &&
@@ -168,7 +168,7 @@ jobs:
         run: |
           if ! python3 -m unittest discover -s tests; then
             echo "### No release" >> "$GITHUB_STEP_SUMMARY"
-            echo "The full check fails at the merge commit, so v$V was not tagged." >> "$GITHUB_STEP_SUMMARY"
+            echo "The full check fails at the squash commit, so v$V was not tagged." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
         env:

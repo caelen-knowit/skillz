@@ -1,0 +1,119 @@
+# Release workflow: stage 1 opens the release PR, stage 2 tags and publishes when it merges.
+# Static tests: tests/test_release_workflow.py. See docs/contributing.md ("Releases").
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump (auto follows the squash-merged PR titles since the last tag)
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+        default: auto
+  pull_request:
+    types: [closed]
+    branches: [main]
+permissions: {}
+jobs:
+  # Stage 1: a maintainer runs the workflow from main; it opens the release PR. Nothing is pushed to main.
+  prepare:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Install the release dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --require-hashes -r .github/release/requirements.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Plan the version
+        id: plan
+        run: python3 .github/release/release.py plan --bump "$BUMP" --github
+        env:
+          BUMP: ${{ inputs.bump }}
+      - name: Bump the version files and write the changelog entry
+        if: steps.plan.outputs.version
+        run: python3 .github/release/release.py prepare --version "$VERSION"
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+      - name: Full check
+        if: steps.plan.outputs.version
+        run: python3 -m unittest discover -s tests
+      # The token is created only now, so a failed run never holds write credentials.
+      - name: Create the App token
+        if: steps.plan.outputs.version
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open the release PR
+        if: steps.plan.outputs.version
+        run: |
+          bot_id=$(gh api "users/${APP_SLUG}[bot]" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git switch -c "chore/release-$VERSION"
+          git commit -am "chore(release): $VERSION"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "chore/release-$VERSION"
+          gh pr create --title "chore(release): $VERSION" --head "chore/release-$VERSION" --base main --body-file "$RUNNER_TEMP/pr-body.md"
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          VERSION: ${{ steps.plan.outputs.version }}
+
+  # Stage 2: merging the release PR tags its squash commit and publishes the GitHub release.
+  release:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.base.ref == 'main' &&
+      startsWith(github.event.pull_request.head.ref, 'chore/release-') &&
+      startsWith(github.event.pull_request.title, 'chore(release): ') &&
+      github.event.pull_request.user.type == 'Bot'
+    runs-on: ubuntu-latest
+    concurrency: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Install the release dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --require-hashes -r .github/release/requirements.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Verify the merged release
+        id: verify
+        run: python3 .github/release/release.py verify --title "$TITLE" --github
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+      - name: Full check
+        if: steps.verify.outputs.version
+        run: python3 -m unittest discover -s tests
+      - name: Tag and publish the release
+        if: steps.verify.outputs.version
+        run: gh release create "v$V" --target "$SHA" --title "v$V" --generate-notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          V: ${{ steps.verify.outputs.version }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}

@@ -1,11 +1,9 @@
-# Changelog
-
-## 0.1.0 (2026-11-30)
+## v0.1.0 (2026-11-30)
 
 First public release of the `ai` plugin in the `skillz` marketplace. Install with
 `/plugin marketplace add caelen-knowit/skillz`, then `/plugin install ai@skillz`.
 
-### Features
+### Added
 
 - Seven SDLC phases, each with a command, an exit condition and a `phase:*` status on the ticket:
   `/ai:spec` (DEFINE), `/ai:plan` (PLAN), `/ai:build` (BUILD), `/ai:test` (VERIFY),

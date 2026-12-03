@@ -68,10 +68,18 @@ changes what the skill does.
 
 ## Run the check
 
-The full check is `python3 -m unittest discover -s tests`, run from the repo root. It needs only
-Python 3 (3.10+), bash, git and jq: no network, no `gh` (the scripts' tests put a fake `gh` on
-PATH) and no git identity. CI runs the same command on every pull request (any base branch, so
-stacked PRs too) and on every push to `main`; a red check blocks merging once the repo requires it.
+The full check is `python3 -m unittest discover -s tests`, run from the repo root. It needs
+Python 3 (3.10+), bash, git and jq, plus the pinned packages of the release script (commitizen
+and its dependencies, see Releases): no network once they are installed, no `gh` (the scripts' tests put a fake
+`gh` on PATH) and no git identity. CI installs the packages with
+`pip install --require-hashes -r .github/release/requirements.txt`, then runs the same command on
+every pull request (any base branch, so stacked PRs too) and on every push to `main`; a red check
+blocks merging once the repo requires it.
+
+Locally, without the packages the release tests are skipped with a message naming the install
+command; with the environment variable `CI` set they fail instead. To run everything, let `uv` make
+the environment: `uv run --no-project --with-requirements .github/release/requirements.txt python3 -m unittest discover -s tests`
+(this does not verify the hashes; the `pip install --require-hashes` line above does).
 
 A test that needs a temp directory uses `make_tmp` from `tests/support.py`, never a bare
 `tempfile.mkdtemp()`. `tests/test_temp_hygiene.py` fails with the module name and the leftover
@@ -86,12 +94,51 @@ claude --plugin-dir ~/code/skillz/plugins/ai   # try local changes in any projec
 python3 -m unittest discover -s tests               # the full check: hook, script, provenance and setup tests (fake gh)
 ```
 
-Changes go through PR review. Don't bump `version` in a feature or fix PR. A feature PR that
-changes what users type or see may add a short note under `## Unreleased` in `CHANGELOG.md`.
+Changes go through PR review. Don't bump `version` in a feature or fix PR, and don't edit
+`CHANGELOG.md` there: the release workflow does both (see Releases).
 
-## Release a new version
+## Releases
 
-Run `/ai:release` on an up-to-date `main`. It reads this repo's rules from the Release section of
-[AGENTS.md](../AGENTS.md), opens a `chore(release): <version>` PR, and after the merge offers
-the tag, the tag push and the GitHub release, each behind its own yes. Then update the installed
-plugin: `/plugin marketplace update skillz`, then update `ai` in `/plugin`.
+A maintainer starts a release on demand; nothing is pushed directly to `main` and nothing runs on a
+schedule. The flow has two stages in one workflow (`.github/workflows/release.yml`):
+
+1. **Run the workflow by hand** (Actions, "release", from `main`) with a `bump` input: `auto`
+   (default), `patch`, `minor` or `major`. It works out the version from the squash-merged PR
+   titles since the last `v*` tag, bumps the version files, writes a changelog entry, runs the
+   full check and opens a `chore(release): <version>` PR from `chore/release-<version>`, authored
+   by the release GitHub App. If nothing is releasable or the full check fails, it changes nothing
+   and says why in the run summary. An explicit `patch`, `minor` or `major` forces a release only
+   when something is releasable; with `auto` the commits decide.
+2. **A human reviews and merges that PR.** Edit `CHANGELOG.md` in the PR if the entry needs it.
+   commitizen lists a breaking change (`feat!:`) under its type with no marker, so add
+   **BREAKING** to those lines by hand.
+   On merge the workflow checks that the version files and `CHANGELOG.md` hold the version, runs the
+   full check, tags `v<version>` on the squash commit and publishes the GitHub release; GitHub
+   generates the release notes (`gh release create --generate-notes`).
+
+With `auto`, `fix` gives a patch, `feat` a minor, and a breaking change (`!` in the PR title; the
+squash commit's body is empty, so a `BREAKING CHANGE:` footer never reaches `main`) a minor while the version is 0.x (`major_version_zero`), so `auto`
+never produces 1.0.0; choose `major` by hand for that, then remove `major_version_zero` from
+`cz.json`. The repository allows squash merges only, with the PR title as the commit subject
+(a repository setting): commitizen reads the commit subjects since the last tag with its own
+conventional-commit rules, and `CHANGELOG.md` is in its own format (`## v0.2.0 (2026-12-02)`,
+then `### Added`, `### Fixed`, `### Changed`), so a release inserts the new entry above the
+latest one.
+
+The pieces:
+
+- [cz.json](../cz.json): the one settings file ([commitizen](https://commitizen-tools.github.io/commitizen/) finds it at the repo root): tag format `v$version`, the change types, and `version_files`, the files that carry the version (`path:regex`, today `plugins/ai/.claude-plugin/plugin.json:"version"`). Add a manifest there and the next release bumps it, with no code change.
+- [release.py](../.github/release/release.py): a thin wrapper the workflow calls. `plan` (the next version, `cz bump --get-next`; exit 10 and a reason on stderr if nothing is releasable), `prepare` (`cz bump --version-files-only --changelog`: no commit, no tag) and `verify` (exit 11 and the reasons unless the version files and `CHANGELOG.md` hold the version; `--title "chore(release): X"` takes the version from a PR title). With `--github`, `plan` and `verify` write their outputs to `$GITHUB_OUTPUT` (`plan` also writes the release PR body), and a reason goes to the step summary: `plan --github` exits 0 when nothing is releasable (the workflow skips its later steps), while `verify --github` exits 11 when the check fails or the PR title is bad, so the run after the merge is red and nothing is tagged. A missing `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY` or `RUNNER_TEMP` is an error (exit 1). Tested in `tests/test_release.py` against throwaway git repos.
+- [requirements.in](../.github/release/requirements.in) and [requirements.txt](../.github/release/requirements.txt): the one direct dependency (`commitizen==4.20.1`) and the lock with every package and its hashes. Install with `pip install --require-hashes -r .github/release/requirements.txt` (Python 3.10 or newer). To update: change `requirements.in`, then `uv pip compile --generate-hashes --python-version 3.10 .github/release/requirements.in -o .github/release/requirements.txt`, and commit both.
+
+Try it locally without changing anything (needs `uv`):
+`uv run --no-project --with-requirements .github/release/requirements.txt python3 .github/release/release.py plan --bump auto`.
+
+One-time setup by a human: create a GitHub App with Contents and Pull requests read and write,
+installed on this repo only; add the repository variable `RELEASE_APP_ID` and the secret
+`RELEASE_APP_PRIVATE_KEY`; allow squash merges only; require the `check` status on `main`.
+The App token (not `GITHUB_TOKEN`) opens the PR so that `check` runs on it.
+
+Publishing a tag and a release is not undone by reverting the PR: delete the release and the tag
+(`git push origin :refs/tags/v<version>`) by hand, then revert the release PR. Afterwards update
+the installed plugin: `/plugin marketplace update skillz`, then update `ai` in `/plugin`.

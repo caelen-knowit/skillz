@@ -16,10 +16,11 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 ## Release
 
-Read by `/ai:release`. How this repo ships a new version of the `ai` plugin:
+Read by `/ai:release`. This repo releases through a workflow: a maintainer runs it by hand, it opens a `chore(release): <version>` PR from a GitHub App bot, and merging that PR tags and publishes. See `docs/contributing.md` ("Releases").
 
-- **Version file:** `plugins/ai/.claude-plugin/plugin.json` (`version`). Claude Code only offers an update when it changes, so bump it on every release, including the first one. Never bump it in a feature or fix PR.
-- **Changelog:** `CHANGELOG.md`. Feature PRs may add notes under `## Unreleased`; the release turns that heading into `## <version> (<date>)`.
-- **Tag:** `v<version>` on the release PR's merge commit.
-- **GitHub release:** title `v<version>`; notes are the version's grouped changelog entry, the install or upgrade commands (`/plugin marketplace add caelen-knowit/skillz`, `/plugin install ai@skillz`), and a link to `CHANGELOG.md` at the tag.
+- **Version files:** listed in `cz.json` under `version_files` (today `plugins/ai/.claude-plugin/plugin.json`, `"version"`). Claude Code only offers an update when it changes. The release PR bumps them; never bump them in a feature or fix PR.
+- **Changelog:** `CHANGELOG.md`, in commitizen's format. The release workflow generates the entry with commitizen from the squash-merged PR titles; feature PRs do not edit it.
+- **Tag:** `v<version>` on the release PR's squash commit, created by the workflow (`.github/workflows/release.yml`) when that PR merges.
+- **GitHub release:** title `v<version>`; GitHub generates the notes (`gh release create --generate-notes`).
+- **Until #14 lands:** release this repo with the workflow, not by preparing the release PR with `/ai:release`.
 - **Not part of a release:** the per-skill versions in `PROVENANCE.json`. A PR that changes what a skill does bumps that skill's version itself.

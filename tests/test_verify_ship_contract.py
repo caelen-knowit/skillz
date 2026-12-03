@@ -173,7 +173,7 @@ class ShipSkillTest(unittest.TestCase):
     def setUp(self) -> None:
         raw = (SKILLS / "ship/SKILL.md").read_text()
         self.clean = flat(section(raw, "PR merged → clean up"))
-        step = re.search(r"0\. \*\*Deploy\*\*(.*?)(?=0a\. )", self.clean)
+        step = re.search(r"1\. \*\*Deploy\*\*(.*?)(?=2\. )", self.clean)
         self.deploy = step.group(1) if step else ""
 
     def test_deploy_fact_is_watched_after_the_merge_with_four_outcomes_and_a_bound(self) -> None:
@@ -204,14 +204,14 @@ class ShipSkillTest(unittest.TestCase):
         self.assertIn("`Deploy: not declared, nothing to watch`", self.deploy)
 
     def test_deploy_watch_runs_before_learn_and_only_for_a_merge_into_the_base(self) -> None:
-        self.assertTrue(self.deploy, "step 0 Deploy not found before step 0a")
-        self.assertLess(self.clean.index("0. **Deploy**"), self.clean.index("0a. "))
-        self.assertIn("LEARN", self.clean[self.clean.index("0a. "):][:200])
+        self.assertTrue(self.deploy, "step 1 Deploy not found before step 2")
+        self.assertLess(self.clean.index("1. **Deploy**"), self.clean.index("2. LEARN"))
+        self.assertIn("LEARN", self.clean[self.clean.index("2. LEARN"):][:200])
         self.assertIn("merged into the base branch", self.deploy)
         self.assertIn("a child PR merged into its parent deploys nothing", self.deploy)
 
     def test_later_steps_still_point_at_the_learn_step(self) -> None:
-        self.assertIn("go back to step 0a", self.clean)
+        self.assertIn("go back to step 2", self.clean)
 
 
 class ReleaseSkillTest(unittest.TestCase):

@@ -52,7 +52,7 @@ after VERIFY.
 1. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/phase.sh" enter review --issue <n> --state-dir <STATE_DIR>`.
 2. Spawn `ai:reviewer` and `ai:spec-reviewer` **in parallel** (two Agent calls in one message).
    Reviewer: `WORKDIR`, `STATE_DIR`, `BASE`, `CONVENTIONS` (`${CLAUDE_PLUGIN_ROOT}/conventions.md`,
-   a rules file) and `SIZE` (`Small`, `Normal` or `Large`, read from `plan.md`; missing: Normal), one word and never the plan — **no task, no plan text**. Spec reviewer: `WORKDIR`, `STATE_DIR`, `BASE`, `CONVENTIONS` and the task, no `SIZE`, no plan. They write `review.md` and `spec-review.md`.
+   a rules file) and `SIZE` (`Small`, `Normal` or `Large`, read from `plan.md`; missing: Normal), one word and never the plan — **no task, no plan text**, because a reviewer that knows the plan checks the code against it and misses what the plan got wrong. Spec reviewer: `WORKDIR`, `STATE_DIR`, `BASE`, `CONVENTIONS` and the task, no `SIZE`, no plan. They write `review.md` and `spec-review.md`.
 3. **No review stop.** Show the spec reviewer's criteria table and the security and
    weakened-tests counts in a few lines, and the pre-existing count on its own line
    (`pre-existing <n>`; a pre-existing `blocker` is shown first, still not blocking), apart from the findings below.

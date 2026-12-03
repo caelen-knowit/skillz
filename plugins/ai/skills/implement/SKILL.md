@@ -31,7 +31,8 @@ presets: "Checkpoints, presets and the decision log" in `${CLAUDE_PLUGIN_ROOT}/c
 You can't call other `/ai:*` commands directly: read each phase's `SKILL.md` and follow it
 exactly as if the user had typed it, with the paths below, including its checkpoints and the
 preset's stops. Spawn agents with the Agent tool; pass paths, mode and task, **never file
-contents**. Keep only each agent's short return in this thread; show it to the user with the
+contents**: each agent reads the current files itself, and this thread's context has to last the
+whole run. Keep only each agent's short return in this thread; show it to the user with the
 path of the file it wrote.
 
 ## 1. Where the ticket is

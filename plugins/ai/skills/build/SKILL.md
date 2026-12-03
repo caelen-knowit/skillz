@@ -90,7 +90,8 @@ the full check at most 3 times and never weakens a test to get there.
 
 ## Check its claims
 
-In `WORKDIR`, in this thread, without a subagent:
+The developer's `done` is a claim, and a check it ran itself can't catch its own mistake, so this
+thread checks it again. In `WORKDIR`, in this thread, without a subagent:
 
 1. `git status --short` is empty and `git log --oneline origin/<BASE>..HEAD` lists commits.
 2. Run the project's full check command yourself. Show the last lines of its output.

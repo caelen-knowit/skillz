@@ -1,6 +1,6 @@
 ---
 name: release
-description: Prepare a release - work out the next version from conventional commits since the last tag, update the version files and changelog on a release branch, run the full check and open a release PR. Tags only after the merge and an explicit yes. Use when the user runs /ai:release.
+description: Prepare a release: next version from conventional commits, changelog, release PR. Tags only after the merge and a yes.
 argument-hint: "[patch|minor|major] [--dry-run]"
 disable-model-invocation: true
 ---

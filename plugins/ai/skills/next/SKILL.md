@@ -1,6 +1,6 @@
 ---
 name: next
-description: The orchestrator. Surveys the whole project — tickets in flight by phase status, open PRs, review requests, issues, CI on the base branch, unreleased commits — recommends the next few things to do with the exact /ai:* command for each, and on the user's pick runs that command's steps. Use when the user runs /ai:next.
+description: Survey the project (tickets in flight, PRs, reviews, CI, unreleased work), recommend the next few /ai:* commands, and run the one you pick.
 argument-hint: "[focus, e.g. bugs | reviews | release | <label>] [--mine]"
 disable-model-invocation: true
 ---

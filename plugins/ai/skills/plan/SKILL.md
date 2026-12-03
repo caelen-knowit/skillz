@@ -1,6 +1,6 @@
 ---
 name: plan
-description: PLAN phase. Checks one GitHub issue first (ready against its template and the Definition of Ready, duplicates, type and label, fits one PR), splits an oversized issue or epic into native sub-issues itself (blocked-by edges, logged as a decision) and carries on with the first slice, then has the planner write the ticket's plan, with a design review (Normal and Large) and a test per acceptance criterion, in its own worktree. Asks for plan approval under the supervised preset (autonomous: the agent approves it and logs why), and stops at checkpoints. Use when the user runs /ai:plan.
+description: PLAN phase: check one ticket is ready, split it if it is too big for one PR, and write its plan (design review, a test per criterion) for approval.
 argument-hint: "<issue#>"
 disable-model-invocation: true
 ---

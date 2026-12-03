@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Run a ticket from its current phase to the end - PLAN, BUILD, VERIFY, REVIEW, SHIP, then LEARN after the merge - by following each phase skill in turn. Stops only at checkpoints (can't be undone, uncertain, stuck, critical review finding) and at the project preset's fixed stops (supervised - plan approval and merge; autonomous - merge only), and logs every decision made without asking. Reads where the ticket is (its phase status in the tracker plus the local run state) and continues from there, so it resumes after a pause. With no task, continues the current ticket branch. Use when the user runs /ai:implement.
+description: Run a ticket from its current phase through PLAN, BUILD, VERIFY, REVIEW and SHIP (LEARN after the merge), stopping only at checkpoints and the preset's stops. Resumes where it left off.
 argument-hint: "[issue# | description] [--preset supervised|autonomous] [--skip plan,review] [--only <phase>] [--from <phase>] [--status]"
 disable-model-invocation: true
 ---

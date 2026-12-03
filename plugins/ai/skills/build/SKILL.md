@@ -1,6 +1,6 @@
 ---
 name: build
-description: BUILD phase. Opens (or reuses) the ticket's git worktree on a conventionally named branch from the latest base (or stacked on the unmerged branch of the ticket that blocks it), then has the developer implement the approved plan test first with a debugging loop, re-checks its claims and the full check. No approval stop: stops only at checkpoints (a step that can't be undone, uncertainty, the same failure after 3 fix attempts), and logs the decision to go on. Use when the user runs /ai:build.
+description: BUILD phase: implement the approved plan test first in the ticket's own worktree, then re-check the developer's claims and the full check.
 argument-hint: "[issue# | description] [--type feature|fix|chore]"
 disable-model-invocation: true
 ---

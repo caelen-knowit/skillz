@@ -1,6 +1,6 @@
 ---
 name: spec
-description: DEFINE phase. Draft a GitHub issue (feature, bug, chore, spike, docs or epic) in the toolkit's own template from an idea, bug report or the conversation, show it for approval, then create it and set its phase status. Uses the project's GitHub template only when asked. States the problem and acceptance criteria, never the solution. Use when the user runs /ai:spec.
+description: DEFINE phase: turn an idea, bug report or the conversation into a ticket with observable acceptance criteria, shown for approval before it is created.
 argument-hint: "[feature|bug|chore|spike|docs|epic] [--project-template] <idea, bug report or context>"
 disable-model-invocation: true
 ---

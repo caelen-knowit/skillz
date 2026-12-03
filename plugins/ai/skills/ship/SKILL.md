@@ -1,6 +1,6 @@
 ---
 name: ship
-description: SHIP phase. Ship the current ticket — open the pull request when there is none and mark it ready to merge, report checks and review when it is open, watch the deploy after a merge when the project declares one, and remove the worktree and branches once it is merged. Merges only when the project opted in to agent merges (MERGE=agent). Use when the user runs /ai:ship.
+description: SHIP phase: open the PR and mark it ready to merge; after the merge, watch the deploy and clean up the worktree and branches.
 argument-hint: "[--draft] [--force-cleanup] [branch]"
 disable-model-invocation: true
 ---

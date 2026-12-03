@@ -1,6 +1,6 @@
 ---
 name: test
-description: VERIFY phase. Proves the ticket works - runs the full check, then shows each acceptance criterion met with the strongest evidence the project supports (a test that exercises it, the running app, a command's output), not just that tests pass, and, when the project declares them, browser QA, accessibility and performance checks, and API, CLI and background-job checks. Writes verify.md. Use when the user runs /ai:test.
+description: VERIFY phase: run the full check and prove each acceptance criterion with the strongest evidence available, in verify.md. Adds browser QA, accessibility and performance checks when the project declares them, and API, CLI and background-job checks for the surfaces the diff touches.
 argument-hint: "[issue# | description]"
 disable-model-invocation: true
 ---

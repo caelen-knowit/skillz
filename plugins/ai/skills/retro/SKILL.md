@@ -1,6 +1,6 @@
 ---
 name: retro
-description: LEARN phase. After the PR is merged, runs a short retro on the ticket from its run state (decision log, guardrail log, review findings, run stats), saves it as a note in the knowledge vault (or posts it on the ticket when no vault is set), and proposes improvements to the toolkit's skills, guardrails or checkpoints as issues on the toolkit repo. Never changes the pack's rules itself. Use when the user runs /ai:retro.
+description: LEARN phase: after the merge, write a short retro of the ticket's run and propose toolkit improvements as issues.
 argument-hint: "[issue#]"
 disable-model-invocation: true
 ---

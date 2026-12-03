@@ -1,6 +1,6 @@
 ---
 name: discuss
-description: DEFINE phase, optional first step. Think an idea, plan or decision through with the user before a ticket exists. Maps the decisions as a tree and asks each round of open questions with a recommended answer, covers the constraints, offers a throwaway prototype for a design question that talk cannot settle, and ends with a summary to hand to /ai:spec. Writes nothing to the tracker. Use when the user runs /ai:discuss.
+description: DEFINE, before the ticket: think an idea through in rounds of questions, each with a recommended answer, then hand a summary to /ai:spec. Writes nothing to the tracker.
 argument-hint: "[topic]"
 disable-model-invocation: true
 ---

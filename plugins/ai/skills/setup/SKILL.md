@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Set up or change how the toolkit works in this project. Asks for the tracker (GitHub Issues or local markdown), the preset (supervised or autonomous), how to run the app, the optional UI, performance budget and deploy, and the project facts (base branch, full check, coverage, scopes, docs, never-read paths, worktree setup, Definition of Ready / Done, an optional knowledge vault), and writes them to the committed docs/agents/ai.json, and writes docs/agents/issue-tracker.md when it is missing. Safe to re-run. Use when the user runs /ai:setup.
+description: Set up or change the toolkit's project config (tracker, preset, checks, project facts) in docs/agents/ai.json. Safe to re-run.
 argument-hint: "[tracker | preset | <fact to change>]"
 disable-model-invocation: true
 ---

@@ -111,11 +111,11 @@ schedule. The flow has two stages in one workflow (`.github/workflows/release.ym
    when something is releasable; with `auto` the commits decide.
 2. **A human reviews and merges that PR.** Edit `CHANGELOG.md` in the PR if the entry needs it.
    On merge the workflow checks that the version files and `CHANGELOG.md` hold the version, runs the
-   full check, tags `v<version>` on the merge commit and publishes the GitHub release; GitHub
+   full check, tags `v<version>` on the squash commit and publishes the GitHub release; GitHub
    generates the release notes (`gh release create --generate-notes`).
 
-With `auto`, `fix` gives a patch, `feat` a minor, and a breaking change (`!` in the title or a
-`BREAKING CHANGE:` footer) a minor while the version is 0.x (`major_version_zero`), so `auto`
+With `auto`, `fix` gives a patch, `feat` a minor, and a breaking change (`!` in the PR title; the
+squash commit's body is empty, so a `BREAKING CHANGE:` footer never reaches `main`) a minor while the version is 0.x (`major_version_zero`), so `auto`
 never produces 1.0.0; choose `major` by hand for that, then remove `major_version_zero` from
 `cz.json`. The repository allows squash merges only, with the PR title as the commit subject
 (a repository setting): commitizen reads the commit subjects since the last tag with its own

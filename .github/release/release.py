@@ -49,7 +49,7 @@ def cmd_plan(args: argparse.Namespace) -> None:
     version = cz(root, "bump", "--get-next", ok=(0, *NOTHING_TO_BUMP)).strip()
     if not version:
         raise Stop(f"nothing releasable since {previous}: no feat, fix, perf, refactor or breaking change", 10)
-    if args.bump != "auto":  # an explicit bump may force a release
+    if args.bump != "auto":  # an explicit bump sets the size; it never forces a release
         version = cz(root, "bump", "--get-next", "--increment", args.bump.upper()).strip()
     if args.entry_out:
         entry = cz(root, "changelog", "--dry-run", "--incremental", "--unreleased-version", f"v{version}")

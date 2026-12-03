@@ -118,6 +118,13 @@ class PlanTest(unittest.TestCase):
             commit(root, subject)
         self.assertIn("nothing releasable", self.stops(root))
 
+    def test_explicit_bump_does_not_force_a_release_when_nothing_is_releasable(self) -> None:
+        root = new_repo(self)
+        commit(root, "docs: b (#2)")
+        for bump in ("patch", "minor", "major"):
+            with self.subTest(bump=bump):
+                self.assertIn("nothing releasable", self.stops(root, bump))
+
     def test_no_tag_is_an_error_with_a_reason(self) -> None:
         root = new_repo(self, tag=None)
         commit(root, "feat: a (#2)")

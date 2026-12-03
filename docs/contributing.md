@@ -110,6 +110,8 @@ schedule. The flow has two stages in one workflow (`.github/workflows/release.ym
    and says why in the run summary. An explicit `patch`, `minor` or `major` forces a release only
    when something is releasable; with `auto` the commits decide.
 2. **A human reviews and merges that PR.** Edit `CHANGELOG.md` in the PR if the entry needs it.
+   commitizen lists a breaking change (`feat!:`) under its type with no marker, so add
+   **BREAKING** to those lines by hand.
    On merge the workflow checks that the version files and `CHANGELOG.md` hold the version, runs the
    full check, tags `v<version>` on the squash commit and publishes the GitHub release; GitHub
    generates the release notes (`gh release create --generate-notes`).

@@ -104,7 +104,8 @@ class ReleaseWorkflowTest(unittest.TestCase):
                      "startsWith(github.event.pull_request.title, 'chore(release): ')",
                      "github.event.pull_request.user.type == 'Bot'"):
             self.assertIn(part, cond)
-        self.assertIn("github.event_name == 'workflow_dispatch'", self.prepare)
+        cond = re.search(r"(?m)^    if: (.*)$", self.prepare).group(1)
+        self.assertEqual(cond, "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'")
 
     def test_no_step_writes_to_main(self) -> None:
         pushes = re.findall(r"(?m)^.*\bgit push\b.*$", self.text)
@@ -112,7 +113,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertIn("chore/release-", pushes[0])
         self.assertNotRegex(pushes[0], r"\bmain\b")
         self.assertNotIn("git push", self.release)
-        self.assertIn("if: github.ref_name != 'main'", self.prepare)
+        self.assertNotRegex(self.prepare, r"(?m)^\s+run: .*\bgit (push|commit)\b.*\bmain\b")
 
     def test_permissions_are_minimal(self) -> None:
         self.assertRegex(self.text, r"(?m)^permissions: \{\}$")
@@ -133,6 +134,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertNotIn("GITHUB_TOKEN", self.prepare)
         self.assertRegex(self.prepare, r'gh pr create .*--title "chore\(release\): \$VERSION"')
         self.assertIn("--head \"chore/release-$VERSION\"", self.prepare)
+        self.assertIn('--body-file "$RUNNER_TEMP/pr-body.md"', self.prepare)
         self.assertIn("[bot]", self.prepare)
 
     def test_release_creates_tag_and_release_on_the_merge_commit(self) -> None:
@@ -149,9 +151,17 @@ class ReleaseWorkflowTest(unittest.TestCase):
         order = [r.index("release.py verify"), r.index("unittest discover"), r.index("gh release create")]
         self.assertEqual(order, sorted(order))
 
-    def test_stops_write_reason_to_step_summary(self) -> None:
-        self.assertGreaterEqual(self.prepare.count("$GITHUB_STEP_SUMMARY"), 3)
-        self.assertGreaterEqual(self.release.count("$GITHUB_STEP_SUMMARY"), 2)
+    def test_plan_and_verify_run_with_github_so_stops_reach_the_step_summary(self) -> None:
+        self.assertRegex(self.prepare, r'(?m)^\s+run: python3 \.github/release/release\.py plan --bump "\$BUMP" --github$')
+        self.assertRegex(self.release, r'(?m)^\s+run: python3 \.github/release/release\.py verify --title "\$TITLE" --github$')
+
+    def test_later_steps_run_only_when_plan_or_verify_gave_a_version(self) -> None:
+        for job, step in ((self.prepare, "plan"), (self.release, "verify")):
+            later = job.split(f"id: {step}\n", 1)[1]
+            steps = re.split(r"(?m)^      - ", later)[1:]
+            self.assertGreaterEqual(len(steps), 2)
+            for text in steps:
+                self.assertIn(f"if: steps.{step}.outputs.version\n", text)
 
     def test_every_action_is_pinned_to_a_sha_with_a_version_comment(self) -> None:
         uses = re.findall(r"(?m)^\s*(?:-\s+)?uses:.*$", self.raw)
@@ -160,9 +170,14 @@ class ReleaseWorkflowTest(unittest.TestCase):
             self.assertRegex(line, r"uses: [\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
 
     def test_untrusted_text_goes_through_env_not_into_scripts(self) -> None:
-        for run in re.findall(r"(?ms)^\s+run: \|\n(.*?)(?=^\s+\w[\w-]*:|\Z)", self.text):
-            self.assertNotIn("github.event.pull_request.title", run)
-            self.assertNotIn("inputs.bump", run)
+        runs = []
+        for run in re.findall(r"(?ms)^\s+run: (.*?)(?=^\s+\w[\w-]*:|\Z)", self.text):
+            runs.append(run)
+            self.assertNotIn("${{", run)
+        self.assertGreaterEqual(len(runs), 8)
+        for var in ("BUMP: ${{ inputs.bump }}", "TITLE: ${{ github.event.pull_request.title }}",
+                    "VERSION: ${{ steps.plan.outputs.version }}"):
+            self.assertIn(var, self.text)
 
     def test_dependencies_are_installed_with_hashes_before_any_python_runs(self) -> None:
         check = "\n".join(_clean(CHECK_WORKFLOW.read_text()))
@@ -171,11 +186,6 @@ class ReleaseWorkflowTest(unittest.TestCase):
                                  ("check.yml", check, "unittest discover")):
             self.assertIn(INSTALL, job, f"{name}: no hashed install")
             self.assertLess(job.index(INSTALL), job.index(first), f"{name}: install comes too late")
-
-    def test_stop_reasons_on_stderr_reach_the_step_summary(self) -> None:
-        for out in ("plan.out", "verify.out"):
-            line = re.search(r'(?m)^.*> "\$RUNNER_TEMP/%s".*$' % re.escape(out), self.text).group(0)
-            self.assertTrue(line.endswith("2>&1"), line)
 
     def test_release_notes_are_generated_by_github(self) -> None:
         self.assertRegex(self.release, r'gh release create "v\$V" .*--generate-notes')

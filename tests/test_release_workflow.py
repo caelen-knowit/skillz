@@ -8,8 +8,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE = ROOT / ".github/release"
-DRAFT = RELEASE / "release-workflow.yml.draft"
-LIVE = ROOT / ".github/workflows/release.yml"
+WORKFLOW = ROOT / ".github/workflows/release.yml"
+CHECK_WORKFLOW = ROOT / ".github/workflows/check.yml"
+INSTALL = "--require-hashes -r .github/release/requirements.txt"
 
 
 def _clean(text: str) -> list[str]:
@@ -66,7 +67,7 @@ class CzConfigTest(unittest.TestCase):
 
 class ReleaseWorkflowTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.path = LIVE if LIVE.exists() else DRAFT
+        self.path = WORKFLOW
         self.raw = self.path.read_text()
         self.text = "\n".join(_clean(self.raw))
         self.prepare = self.job("prepare")
@@ -162,6 +163,24 @@ class ReleaseWorkflowTest(unittest.TestCase):
         for run in re.findall(r"(?ms)^\s+run: \|\n(.*?)(?=^\s+\w[\w-]*:|\Z)", self.text):
             self.assertNotIn("github.event.pull_request.title", run)
             self.assertNotIn("inputs.bump", run)
+
+    def test_dependencies_are_installed_with_hashes_before_any_python_runs(self) -> None:
+        check = "\n".join(_clean(CHECK_WORKFLOW.read_text()))
+        for name, job, first in (("prepare", self.prepare, "release.py plan"),
+                                 ("release", self.release, "release.py verify"),
+                                 ("check.yml", check, "unittest discover")):
+            self.assertIn(INSTALL, job, f"{name}: no hashed install")
+            self.assertLess(job.index(INSTALL), job.index(first), f"{name}: install comes too late")
+
+    def test_stop_reasons_on_stderr_reach_the_step_summary(self) -> None:
+        for out in ("plan.out", "verify.out"):
+            line = re.search(r'(?m)^.*> "\$RUNNER_TEMP/%s".*$' % re.escape(out), self.text).group(0)
+            self.assertTrue(line.endswith("2>&1"), line)
+
+    def test_release_notes_are_generated_by_github(self) -> None:
+        self.assertRegex(self.release, r'gh release create "v\$V" .*--generate-notes')
+        self.assertNotIn("release.py notes", self.text)
+        self.assertNotIn("--notes-file", self.text)
 
     def test_dependencies_are_pinned_with_hashes(self) -> None:
         reqs = (RELEASE / "requirements.in").read_text().split()

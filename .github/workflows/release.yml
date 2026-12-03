@@ -18,22 +18,14 @@ on:
     branches: [main]
 permissions: {}
 jobs:
-  # Stage 1: a maintainer runs the workflow; it opens the release PR. Nothing is pushed to main.
+  # Stage 1: a maintainer runs the workflow from main; it opens the release PR. Nothing is pushed to main.
   prepare:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency: release
     permissions:
       contents: read
     steps:
-      - name: Refuse to release from another branch
-        if: github.ref_name != 'main'
-        run: |
-          echo "### Release refused" >> "$GITHUB_STEP_SUMMARY"
-          echo "Run this workflow from main, not from $REF_NAME." >> "$GITHUB_STEP_SUMMARY"
-          exit 1
-        env:
-          REF_NAME: ${{ github.ref_name }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -46,40 +38,20 @@ jobs:
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - name: Plan the version
         id: plan
-        run: |
-          set +e
-          python3 .github/release/release.py plan --bump "$BUMP" --entry-out "$RUNNER_TEMP/entry.md" --github-output "$GITHUB_OUTPUT" > "$RUNNER_TEMP/plan.out" 2>&1
-          code=$?
-          set -e
-          cat "$RUNNER_TEMP/plan.out"
-          if [ "$code" = 10 ]; then
-            echo "### Nothing released" >> "$GITHUB_STEP_SUMMARY"
-            cat "$RUNNER_TEMP/plan.out" >> "$GITHUB_STEP_SUMMARY"
-            echo "stop=true" >> "$GITHUB_OUTPUT"
-          elif [ "$code" != 0 ]; then
-            exit "$code"
-          fi
+        run: python3 .github/release/release.py plan --bump "$BUMP" --github
         env:
           BUMP: ${{ inputs.bump }}
       - name: Bump the version files and write the changelog entry
-        if: steps.plan.outputs.stop != 'true'
-        run: python3 .github/release/release.py prepare --version "$VERSION" --previous "$PREVIOUS" --repo-url "https://github.com/$GITHUB_REPOSITORY"
+        if: steps.plan.outputs.version
+        run: python3 .github/release/release.py prepare --version "$VERSION"
         env:
           VERSION: ${{ steps.plan.outputs.version }}
-          PREVIOUS: ${{ steps.plan.outputs.previous }}
       - name: Full check
-        if: steps.plan.outputs.stop != 'true'
-        run: |
-          if ! python3 -m unittest discover -s tests; then
-            echo "### Nothing released" >> "$GITHUB_STEP_SUMMARY"
-            echo "The full check fails with the version $VERSION applied, so no release PR was opened." >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-        env:
-          VERSION: ${{ steps.plan.outputs.version }}
+        if: steps.plan.outputs.version
+        run: python3 -m unittest discover -s tests
       # The token is created only now, so a failed run never holds write credentials.
       - name: Create the App token
-        if: steps.plan.outputs.stop != 'true'
+        if: steps.plan.outputs.version
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -89,25 +61,15 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
       - name: Open the release PR
-        if: steps.plan.outputs.stop != 'true'
+        if: steps.plan.outputs.version
         run: |
           bot_id=$(gh api "users/${APP_SLUG}[bot]" --jq .id)
           git config user.name "${APP_SLUG}[bot]"
           git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
-          git checkout -b "chore/release-$VERSION"
-          git add -u
-          git commit -m "chore(release): $VERSION"
+          git switch -c "chore/release-$VERSION"
+          git commit -am "chore(release): $VERSION"
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "chore/release-$VERSION"
-          {
-            echo "Release $VERSION: the version bump and the generated changelog entry."
-            echo
-            echo "Edit CHANGELOG.md in this PR if the entry needs changes. GitHub generates the release notes from the merged PRs."
-            echo "Merging this PR tags v$VERSION and publishes the GitHub release."
-            echo
-            cat "$RUNNER_TEMP/entry.md"
-          } > "$RUNNER_TEMP/pr-body.md"
           gh pr create --title "chore(release): $VERSION" --head "chore/release-$VERSION" --base main --body-file "$RUNNER_TEMP/pr-body.md"
-          echo "### Release PR opened for $VERSION" >> "$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
@@ -141,43 +103,15 @@ jobs:
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - name: Verify the merged release
         id: verify
-        run: |
-          V="${TITLE#chore(release): }"
-          if ! printf '%s' "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "### No release" >> "$GITHUB_STEP_SUMMARY"
-            echo "The PR title does not end in a version: $V" >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          echo "version=$V" >> "$GITHUB_OUTPUT"
-          set +e
-          python3 .github/release/release.py verify --version "$V" > "$RUNNER_TEMP/verify.out" 2>&1
-          code=$?
-          set -e
-          cat "$RUNNER_TEMP/verify.out"
-          if [ "$code" = 11 ]; then
-            echo "### No release" >> "$GITHUB_STEP_SUMMARY"
-            cat "$RUNNER_TEMP/verify.out" >> "$GITHUB_STEP_SUMMARY"
-            echo "stop=true" >> "$GITHUB_OUTPUT"
-          elif [ "$code" != 0 ]; then
-            exit "$code"
-          fi
+        run: python3 .github/release/release.py verify --title "$TITLE" --github
         env:
           TITLE: ${{ github.event.pull_request.title }}
       - name: Full check
-        if: steps.verify.outputs.stop != 'true'
-        run: |
-          if ! python3 -m unittest discover -s tests; then
-            echo "### No release" >> "$GITHUB_STEP_SUMMARY"
-            echo "The full check fails at the squash commit, so v$V was not tagged." >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-        env:
-          V: ${{ steps.verify.outputs.version }}
+        if: steps.verify.outputs.version
+        run: python3 -m unittest discover -s tests
       - name: Tag and publish the release
-        if: steps.verify.outputs.stop != 'true'
-        run: |
-          gh release create "v$V" --target "$SHA" --title "v$V" --generate-notes
-          echo "### Released v$V" >> "$GITHUB_STEP_SUMMARY"
+        if: steps.verify.outputs.version
+        run: gh release create "v$V" --target "$SHA" --title "v$V" --generate-notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}

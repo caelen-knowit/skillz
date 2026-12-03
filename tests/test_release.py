@@ -131,6 +131,38 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(self.plan(root, "major")["version"], "1.0.0")
         self.assertEqual(self.plan(root, "patch")["version"], "0.1.1")
 
+    def test_explicit_smaller_bump_overrides_the_size_downwards(self) -> None:
+        root = new_repo(self)
+        commit(root, "feat: a (#2)")
+        self.assertEqual(self.plan(root, "patch")["version"], "0.1.1")
+
+    def test_github_without_its_environment_is_a_named_error_not_a_traceback(self) -> None:
+        root = new_repo(self)
+        commit(root, "feat: a (#2)")
+        for var in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "RUNNER_TEMP"):
+            with self.subTest(var=var):
+                res = run(root, "plan", "--github", env={**GithubEnv(self).env, var: None})
+                self.assertEqual(res.returncode, 1)
+                self.assertIn(f"{var} is not set", res.stderr)
+                self.assertNotIn("Traceback", res.stderr)
+
+    def test_changelog_entry_has_one_line_per_releasable_type_and_none_for_the_rest(self) -> None:
+        root = new_repo(self)
+        for subject in ("feat: add-thing (#2)", "fix: fix-thing (#3)", "perf: perf-thing (#4)",
+                        "refactor: refactor-thing (#5)", "feat!: break-thing (#6)", "chore: chore-thing (#7)",
+                        "docs: docs-thing (#8)", "test: test-thing (#9)", "ci: ci-thing (#10)"):
+            commit(root, subject)
+        gh = GithubEnv(self)
+        self.assertEqual(run(root, "plan", "--github", env=gh.env).returncode, 0)
+        body = gh.read("pr-body.md")
+        self.assertRegex(body, r"(?s)### Added\n.*add-thing")
+        self.assertRegex(body, r"(?s)### Fixed\n.*fix-thing")
+        self.assertRegex(body, r"(?s)### Changed\n.*perf-thing")
+        self.assertRegex(body, r"(?s)### Changed\n.*refactor-thing")
+        self.assertRegex(body, r"(?s)### Added\n.*break-thing")  # a feat! is listed under Added, with no separate section
+        for word in ("chore-thing", "docs-thing", "test-thing", "ci-thing"):
+            self.assertNotIn(word, body)
+
     def test_nothing_releasable_stops_with_reason(self) -> None:
         root = new_repo(self)
         self.assertIn("nothing releasable since v0.1.0", self.stops(root))
@@ -299,6 +331,22 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(res.returncode, 11)
         self.assertIn("market/m.json", res.stderr)
         self.assertNotIn(PLUGIN, res.stderr)
+
+    def test_every_matching_line_must_hold_the_version_not_just_one(self) -> None:
+        root = self.released()
+        (root / PLUGIN).write_text('{"version": "0.2.0",\n "version": "0.1.0"}\n')
+        res = self.verify(root)
+        self.assertEqual(res.returncode, 11)
+        self.assertIn(PLUGIN, res.stderr)
+
+    def test_github_without_its_environment_is_a_named_error(self) -> None:
+        for var in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"):
+            with self.subTest(var=var):
+                res = run(self.released(), "verify", "--version", "0.2.0", "--github",
+                          env={**GithubEnv(self).env, var: None})
+                self.assertEqual(res.returncode, 1)
+                self.assertIn(f"{var} is not set", res.stderr)
+                self.assertNotIn("Traceback", res.stderr)
 
     def test_missing_changelog_entry_fails(self) -> None:
         res = self.verify(self.released(entry=False))

@@ -6,7 +6,7 @@ subcommand takes --root (default `.`):
       prints version=X and previous=vY
   release.py prepare --version X                    bump the files, add the entry; no commit or tag
   release.py verify (--version X | --title "chore(release): X") [--github]
-      the version files and CHANGELOG.md hold X
+      every line of the version files that matches its pattern, and CHANGELOG.md, hold X
 
 Reasons to stop go to stderr. Exit codes: 0 ok, 10 nothing to release, 11 verify failed, 1 other.
 
@@ -55,9 +55,16 @@ def cz(root: Path, *args: str, ok: tuple[int, ...] = (0,)) -> str:
     return run.stdout if run.returncode == 0 else ""
 
 
+def need(var: str) -> str:
+    """The value of an environment variable that --github requires."""
+    if not os.environ.get(var):
+        raise Stop(f"{var} is not set")
+    return os.environ[var]
+
+
 def append(var: str, text: str) -> None:
     """Append to the file named by the environment variable `var` (GITHUB_OUTPUT, GITHUB_STEP_SUMMARY)."""
-    with open(os.environ[var], "a") as fh:
+    with open(need(var), "a") as fh:
         fh.write(text)
 
 
@@ -71,6 +78,9 @@ Merging this PR tags v{v} and publishes the GitHub release.
 
 def cmd_plan(args: argparse.Namespace) -> None:
     root = Path(args.root)
+    if args.github:
+        for var in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "RUNNER_TEMP"):
+            need(var)
     previous = "v" + cz(root, "version", "--project").strip()
     version = cz(root, "bump", "--get-next", ok=(0, *NOTHING_TO_BUMP)).strip()
     if not version:
@@ -82,7 +92,7 @@ def cmd_plan(args: argparse.Namespace) -> None:
         sys.stdout.write(lines)
         return
     entry = cz(root, "changelog", "--dry-run", "--incremental", "--unreleased-version", f"v{version}")
-    (Path(os.environ["RUNNER_TEMP"]) / "pr-body.md").write_text(PR_INTRO.format(v=version) + entry.strip("\n") + "\n")
+    (Path(need("RUNNER_TEMP")) / "pr-body.md").write_text(PR_INTRO.format(v=version) + entry.strip("\n") + "\n")
     append("GITHUB_OUTPUT", lines)
 
 
@@ -105,6 +115,9 @@ def version_files(root: Path) -> dict[str, str]:
 def cmd_verify(args: argparse.Namespace) -> None:
     root = Path(args.root)
     version = args.version
+    if args.github:
+        for var in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"):
+            need(var)
     if args.title is not None:
         m = re.fullmatch(r"chore\(release\): (\d+\.\d+\.\d+)", args.title)
         if not m:
@@ -118,8 +131,11 @@ def cmd_verify(args: argparse.Namespace) -> None:
         except OSError as exc:
             problems.append(f"{path}: cannot read: {exc.strerror}")
             continue
-        if not any(holds.search(ln) for ln in lines):
+        if not lines:
             problems.append(f"{path}: no {pattern or 'line'} with {version}")
+        for ln in lines:
+            if not holds.search(ln):
+                problems.append(f"{path}: {ln.strip()!r} does not hold {version}")
     try:
         changelog = (root / "CHANGELOG.md").read_text()
     except OSError:

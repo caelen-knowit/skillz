@@ -13,8 +13,9 @@ Reasons to stop go to stderr. Exit codes: 0 ok, 10 nothing to release, 11 verify
 --github is for the workflow and reads GITHUB_OUTPUT, GITHUB_STEP_SUMMARY and RUNNER_TEMP from the
 environment. plan writes version= and previous= to GITHUB_OUTPUT and the release PR body to
 RUNNER_TEMP/pr-body.md; verify writes version=. When there is nothing to release or verify fails,
-the reason goes to GITHUB_STEP_SUMMARY, no version is written and the exit code is 0, so the
-workflow skips its later steps; any other error exits 1 and is in the summary too.
+the reason goes to GITHUB_STEP_SUMMARY and no version is written. plan then exits 0, so the
+workflow skips its later steps; verify exits 11 (a failed release check is a red run, as is any other
+error, exit 1; both are in the summary too).
 See docs/contributing.md ("Releases").
 """
 import argparse
@@ -29,6 +30,9 @@ from pathlib import Path
 PLUGIN_JSON = "plugins/ai/.claude-plugin/plugin.json"
 NOTHING_TO_BUMP = (3, 21)  # commitizen's exit codes for "no commits" and "no eligible commits"
 INSTALL_HINT = "pip install --require-hashes -r .github/release/requirements.txt"
+
+
+HEADINGS = {10: "Nothing released", 11: "No release"}  # summary heading by exit code
 
 
 class Stop(Exception):
@@ -131,12 +135,10 @@ def cmd_verify(args: argparse.Namespace) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
-    # name -> (function, exit code that is a normal stop under --github, its summary heading)
-    for name, func, quiet, heading in (("plan", cmd_plan, 10, "Nothing released"),
-                                       ("prepare", cmd_prepare, None, ""),
-                                       ("verify", cmd_verify, 11, "No release")):
+    # name -> (function, exit code that is a normal stop under --github)
+    for name, func, quiet in (("plan", cmd_plan, 10), ("prepare", cmd_prepare, None), ("verify", cmd_verify, None)):
         p = sub.add_parser(name)
-        p.set_defaults(func=func, quiet=quiet, heading=heading)
+        p.set_defaults(func=func, quiet=quiet)
         p.add_argument("--root", default=".")
         if name != "prepare":
             p.add_argument("--github", action="store_true")
@@ -156,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         print(exc, file=sys.stderr)
         code = exc.code if isinstance(exc, Stop) else 1
         if getattr(args, "github", False) and "GITHUB_STEP_SUMMARY" in os.environ:
-            heading = args.heading if code == args.quiet else "Release failed"
+            heading = HEADINGS.get(code, "Release failed")
             append("GITHUB_STEP_SUMMARY", f"### {heading}\n{exc}\n")
         return 0 if getattr(args, "github", False) and code == args.quiet else code
     return 0

@@ -58,9 +58,11 @@ def commit(root: Path, subject: str, body: str = "") -> None:
     git(root, "commit", "-q", "--allow-empty", "-m", subject + (f"\n\n{body}" if body else ""))
 
 
-def run(root: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+def run(root: Path, *args: str, env: dict[str, str | None] | None = None) -> subprocess.CompletedProcess:
+    """Run the script; an `env` value of None removes that variable."""
+    full = {k: v for k, v in {**os.environ, **(env or {})}.items() if v is not None}
     return subprocess.run([sys.executable, str(SCRIPT), *args, "--root", str(root)], capture_output=True, text=True,
-                          env={**os.environ, **env} if env is not None else None)
+                          env=full)
 
 
 class GithubEnv:
@@ -310,10 +312,10 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(gh.output, {"version": "0.2.0"})
         self.assertEqual(gh.read("summary"), "")
 
-    def test_github_failure_is_a_summary_with_no_version_and_exit_0(self) -> None:
+    def test_github_failure_is_a_summary_with_no_version_and_exit_11(self) -> None:
         gh = GithubEnv(self)
         res = run(self.released(in_file="0.1.0"), "verify", "--title", "chore(release): 0.2.0", "--github", env=gh.env)
-        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.returncode, 11, res.stderr)
         self.assertEqual(gh.output, {})
         self.assertRegex(gh.read("summary"), r"(?s)^### No release\n.*" + re.escape(PLUGIN))
 
@@ -323,7 +325,7 @@ class VerifyTest(unittest.TestCase):
             with self.subTest(title=title):
                 gh = GithubEnv(self)
                 res = run(self.released(), "verify", "--title", title, "--github", env=gh.env)
-                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(res.returncode, 11, res.stderr)
                 self.assertEqual(gh.output, {})
                 self.assertRegex(gh.read("summary"), r"(?s)^### No release\n.*not .*version")
 

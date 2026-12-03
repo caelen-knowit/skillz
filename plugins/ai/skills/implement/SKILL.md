@@ -40,7 +40,7 @@ path of the file it wrote.
    branch the issue number in the branch name (`feature/42-...`), else the title in `plan.md`;
    on the base or a protected branch (`echo "$AI_PROTECTED_BRANCHES"`, default `main,master`)
    ask for one (suggest `/ai:spec` or `/ai:next` if there is none).
-2. Setup: read the project facts (`docs/agents/ai.json`, else the "Agent workflow contract" in `AGENTS.md`; see Project facts in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) (base branch, full check); none: base `main`, and suggest `/ai:setup`. Run
+2. Setup: read the project facts ("Project facts" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) (base branch, full check); none: base `main`, and suggest `/ai:setup`. Run
    `/ai:build`'s "Worktree" steps with the task: it reuses the ticket's worktree if one exists
    and gives `WORKDIR`, `STATE_DIR`, `CONVENTIONS`, `BASE`, `BRANCH`. An `epic` is refused there:
    offer `/ai:plan <n>` to split it. Then read the phase:

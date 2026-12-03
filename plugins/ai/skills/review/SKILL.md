@@ -98,7 +98,7 @@ change on the branch.
 
 ## PR or branch review: setup
 
-1. Read the project facts (`docs/agents/ai.json`, else the "Agent workflow contract" in `AGENTS.md`; see Project facts in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) (base branch, full check,
+1. Read the project facts ("Project facts" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) (base branch, full check,
    never-read paths). Missing: say so once and use base `main`.
 2. Target: a number is a PR, a name is a branch. Refuse a review of the base branch itself.
    PR: `gh pr view <n> --json number,headRefName,baseRefName,author,state,isDraft`. Refuse a
@@ -189,7 +189,7 @@ Never approve, never merge, never enable auto-merge.
 
 ## By size
 
-Every size runs this phase, including the security pass and the weakened-tests rule. The reviewers never see the plan: the reviewer is told only the size word (`SIZE`), never the plan, and the size also changes what this skill does with their findings. Read the size from the `Size:` line in `plan.md` (missing: Normal); "Levels and sizes" in `${CLAUDE_PLUGIN_ROOT}/conventions.md` defines it.
+Every size runs this phase, including the security pass and the weakened-tests rule. The reviewers never see the plan: the reviewer is told only the size word (`SIZE`), never the plan, and the size also changes what this skill does with their findings. Size: "Levels and sizes" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`.
 
 - Small: fix `major` and worse; the rest is reported. The reviewer ignores nits and does not run the structure check on files with only a few changed lines.
 - Normal: as described above.

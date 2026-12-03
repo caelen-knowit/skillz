@@ -20,7 +20,7 @@ not proof that the ticket is done, so each criterion needs its own evidence.
 ## Setup
 
 1. Run in the ticket's worktree, after BUILD. The task: the arguments, else the issue number in
-   the branch name. Read the project facts (`docs/agents/ai.json`, else the "Agent workflow contract" in `AGENTS.md`; see Project facts in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) (base branch, full check,
+   the branch name. Read the project facts ("Project facts" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) (base branch, full check,
    how to run the app, never-read paths, and the optional `ui`, `performance_budget` and `deploy`: a
    fact that is unset or empty is "not declared"). `STATE_DIR` = `<WORKDIR>/.ai/<branch>/`.
 2. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/phase.sh" enter verify --issue <n> --state-dir <STATE_DIR>`
@@ -121,8 +121,8 @@ not proof that the ticket is done, so each criterion needs its own evidence.
 
 ## By size
 
-Every size runs this phase: the full check and the Definition of Done at every size. Read the size
-from the `Size:` line in `plan.md` (missing: Normal).
+Every size runs this phase: the full check and the Definition of Done at every size.
+Size: "Levels and sizes" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`.
 
 - Small: evidence may stop at `test` or `inspection`; browser QA covers the flows the diff touches.
 - Normal: the strongest evidence the project supports, as described above; browser QA covers every user-visible criterion.

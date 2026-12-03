@@ -15,7 +15,7 @@ pushes a tag without a yes.
 
 ## Setup
 
-1. Read the project facts (`docs/agents/ai.json`, else the "Agent workflow contract" in `AGENTS.md`; see Project facts in `${CLAUDE_PLUGIN_ROOT}/conventions.md`): base branch, full check; and
+1. Read the project facts ("Project facts" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`): base branch, full check; and
    from `AGENTS.md` any release section (version files, changelog path, tag format). If there is none, look for
    the version in `pyproject.toml`, `package.json` or a plugin manifest and say which you will
    change; a changelog is `CHANGELOG.md` (create it if missing, after asking).

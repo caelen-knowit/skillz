@@ -18,7 +18,7 @@ comes from the branch name (or `Issue:` in `plan.md`). Run
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/phase.sh" enter ship --issue <n> --state-dir <STATE_DIR>`
 before opening the PR.
 
-Read the project facts (`docs/agents/ai.json`, else the "Agent workflow contract" in `AGENTS.md`; see Project facts in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) (base branch, full check) and the
+Read the project facts ("Project facts" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) (base branch, full check) and the
 Pull requests section of `${CLAUDE_PLUGIN_ROOT}/conventions.md`. Branch: the argument, else the
 current one. Refuse on the base or a protected branch (`echo "$AI_PROTECTED_BRANCHES"`, default
 `main,master`).
@@ -150,7 +150,7 @@ Keep the branch.
 
 ## By size
 
-Every size runs this phase. Merging stays human at every size. Read the size from the `Size:` line in `plan.md` (missing: Normal); "Levels and sizes" in `${CLAUDE_PLUGIN_ROOT}/conventions.md` defines it.
+Every size runs this phase. Merging stays human at every size. Size: "Levels and sizes" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`.
 
 - Small: short PR sections, `n/a` where nothing applies.
 - Normal: as described above.

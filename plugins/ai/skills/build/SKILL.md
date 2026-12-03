@@ -17,7 +17,7 @@ a `## Bug reproduction` record for a bug, the full check passing when re-run in 
 
 The work happens in the ticket's own worktree, so the main checkout stays untouched.
 
-1. Read the project facts (`docs/agents/ai.json`, else the "Agent workflow contract" in `AGENTS.md`; see Project facts in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) for the base
+1. Read the project facts ("Project facts" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`) for the base
    branch, the full check, the files to copy into new worktrees and the worktree setup. Neither
    has them: say so once, use base `main`, and suggest `/ai:setup`. The task: the
    arguments; none on a ticket branch, the issue number in the branch name (`feature/42-...`);
@@ -108,7 +108,7 @@ treat the run as `failing` whatever the developer reported.
 
 ## By size
 
-Every size runs this phase: test first, the full check, the claim check. Read the size from the `Size:` line in `plan.md` (missing: Normal); "Levels and sizes" in `${CLAUDE_PLUGIN_ROOT}/conventions.md` defines it.
+Every size runs this phase: test first, the full check, the claim check. Size: "Levels and sizes" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`.
 
 - Small: one red/green cycle per behaviour, the full check at the end; a bug keeps its reproducing test commit.
 - Normal: as described above.

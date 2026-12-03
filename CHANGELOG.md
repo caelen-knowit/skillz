@@ -6,6 +6,8 @@
 
 - The `/` menu descriptions of the typed-only commands and the plugin description are one short
   line each; the rules stay in the skill bodies.
+- Skills point to `conventions.md` for where the project facts live, how the local tracker
+  works and how size is read, instead of repeating it.
 
 ## 0.1.0 (2026-11-30)
 

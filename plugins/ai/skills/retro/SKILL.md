@@ -79,7 +79,7 @@ goes in as an issue for a human to triage.
 
 ## By size
 
-Every size runs this phase. Read the size from the `Size:` line in `plan.md` (missing: Normal); "Levels and sizes" in `${CLAUDE_PLUGIN_ROOT}/conventions.md` defines it.
+Every size runs this phase. Size: "Levels and sizes" in `${CLAUDE_PLUGIN_ROOT}/conventions.md`.
 
 - Small: a few lines; improvement issues only for a repeated or mechanical mistake.
 - Normal: as described above.

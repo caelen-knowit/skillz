@@ -58,8 +58,26 @@ def commit(root: Path, subject: str, body: str = "") -> None:
     git(root, "commit", "-q", "--allow-empty", "-m", subject + (f"\n\n{body}" if body else ""))
 
 
-def run(root: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(SCRIPT), *args, "--root", str(root)], capture_output=True, text=True)
+def run(root: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(SCRIPT), *args, "--root", str(root)], capture_output=True, text=True,
+                          env={**os.environ, **env} if env is not None else None)
+
+
+class GithubEnv:
+    """The files a workflow step provides (GITHUB_OUTPUT, GITHUB_STEP_SUMMARY, RUNNER_TEMP), in a temp dir."""
+
+    def __init__(self, case: unittest.TestCase) -> None:
+        self.dir = make_tmp(case)
+        self.env = {"GITHUB_OUTPUT": str(self.dir / "output"), "GITHUB_STEP_SUMMARY": str(self.dir / "summary"),
+                    "RUNNER_TEMP": str(self.dir)}
+
+    def read(self, name: str) -> str:
+        path = self.dir / name
+        return path.read_text() if path.exists() else ""
+
+    @property
+    def output(self) -> dict[str, str]:
+        return kv(self.read("output"))
 
 
 def kv(out: str) -> dict[str, str]:
@@ -132,39 +150,56 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertIn("cz bump --get-next failed", res.stderr)
 
-    def test_github_output_gets_key_values(self) -> None:
-        root = new_repo(self)
-        commit(root, "fix: a (#2)")
-        out = make_tmp(self) / "gh_output"
-        res = run(root, "plan", "--github-output", str(out))
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertEqual(kv(out.read_text()), {"version": "0.1.1", "previous": "v0.1.0"})
-
-    def test_entry_out_gets_the_new_entry_only(self) -> None:
+    def test_github_writes_outputs_and_the_pr_body(self) -> None:
         root = new_repo(self)
         commit(root, "fix(guard): stop blocking x (#2)")
         commit(root, "feat: new thing (#3)")
-        out = make_tmp(self) / "entry.md"
-        res = run(root, "plan", "--entry-out", str(out))
+        gh = GithubEnv(self)
+        res = run(root, "plan", "--github", env=gh.env)
         self.assertEqual(res.returncode, 0, res.stderr)
-        text = out.read_text()
-        self.assertRegex(text, r"(?m)^## v0\.2\.0 \(\d{4}-\d\d-\d\d\)$")
-        self.assertRegex(text, r"(?ms)### Added\n\n- new thing \(#3\)\n\n### Fixed\n\n- \*\*guard\*\*: stop blocking x \(#2\)")
-        self.assertNotIn("0.1.0", text)
+        self.assertEqual(gh.output, {"version": "0.2.0", "previous": "v0.1.0"})
+        body = gh.read("pr-body.md")
+        self.assertTrue(body.startswith(
+            "Release 0.2.0: the version bump and the generated changelog entry.\n\n"
+            "Edit CHANGELOG.md in this PR if the entry needs changes. GitHub generates the release notes "
+            "from the merged PRs.\nMerging this PR tags v0.2.0 and publishes the GitHub release.\n\n"), body)
+        self.assertRegex(body, r"(?m)^## v0\.2\.0 \(\d{4}-\d\d-\d\d\)$")
+        self.assertRegex(body, r"(?ms)### Added\n\n- new thing \(#3\)\n\n### Fixed\n\n- \*\*guard\*\*: stop blocking x \(#2\)")
+        self.assertNotIn("## v0.1.0", body)
+        self.assertEqual(gh.read("summary"), "")
+
+    def test_github_nothing_releasable_is_a_summary_not_a_failure(self) -> None:
+        root = new_repo(self)
+        commit(root, "docs: b (#2)")
+        gh = GithubEnv(self)
+        res = run(root, "plan", "--github", env=gh.env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(gh.output, {})
+        self.assertFalse((gh.dir / "pr-body.md").exists())
+        self.assertRegex(gh.read("summary"), r"(?s)^### Nothing released\n.*nothing releasable since v0\.1\.0")
+
+    def test_github_error_exits_1_with_the_reason_on_stderr_and_in_the_summary(self) -> None:
+        root = new_repo(self, tag=None)
+        commit(root, "feat: a (#2)")
+        gh = GithubEnv(self)
+        res = run(root, "plan", "--github", env=gh.env)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("cz bump --get-next failed", res.stderr)
+        self.assertIn("cz bump --get-next failed", gh.read("summary"))
+        self.assertEqual(gh.output, {})
 
     def test_plan_changes_nothing_in_the_repo(self) -> None:
         root = new_repo(self)
         commit(root, "feat: a (#2)")
         before = (git(root, "status", "--porcelain"), git(root, "tag"), git(root, "rev-parse", "HEAD"))
-        self.assertEqual(run(root, "plan", "--entry-out", str(make_tmp(self) / "e.md")).returncode, 0)
+        self.assertEqual(run(root, "plan", "--github", env=GithubEnv(self).env).returncode, 0)
         self.assertEqual(before, (git(root, "status", "--porcelain"), git(root, "tag"), git(root, "rev-parse", "HEAD")))
 
 
 @needs_commitizen
 class PrepareTest(unittest.TestCase):
     def prepare(self, root: Path, version: str = "0.2.0") -> subprocess.CompletedProcess:
-        return run(root, "prepare", "--version", version, "--previous", "v0.1.0",
-                   "--repo-url", "https://github.com/o/r")
+        return run(root, "prepare", "--version", version)
 
     def test_bumps_plugin_json_and_adds_the_entry_above_0_1_0(self) -> None:
         root = new_repo(self)
@@ -267,6 +302,35 @@ class VerifyTest(unittest.TestCase):
         res = self.verify(self.released(entry=False))
         self.assertEqual(res.returncode, 11)
         self.assertIn("CHANGELOG.md has no entry for 0.2.0", res.stderr)
+
+    def test_title_gives_the_version(self) -> None:
+        gh = GithubEnv(self)
+        res = run(self.released(), "verify", "--title", "chore(release): 0.2.0", "--github", env=gh.env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(gh.output, {"version": "0.2.0"})
+        self.assertEqual(gh.read("summary"), "")
+
+    def test_github_failure_is_a_summary_with_no_version_and_exit_0(self) -> None:
+        gh = GithubEnv(self)
+        res = run(self.released(in_file="0.1.0"), "verify", "--title", "chore(release): 0.2.0", "--github", env=gh.env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(gh.output, {})
+        self.assertRegex(gh.read("summary"), r"(?s)^### No release\n.*" + re.escape(PLUGIN))
+
+    def test_a_title_without_a_plain_version_is_refused_with_a_reason(self) -> None:
+        for title in ("chore(release): 0.2", "chore(release): 0.2.0-rc1", "chore(release): v0.2.0",
+                      "chore(release): 0.2.0; rm -rf /", "fix: 0.2.0", "chore(release): "):
+            with self.subTest(title=title):
+                gh = GithubEnv(self)
+                res = run(self.released(), "verify", "--title", title, "--github", env=gh.env)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(gh.output, {})
+                self.assertRegex(gh.read("summary"), r"(?s)^### No release\n.*not .*version")
+
+    def test_title_and_version_are_exclusive_and_one_is_required(self) -> None:
+        root = self.released()
+        self.assertEqual(run(root, "verify").returncode, 2)
+        self.assertEqual(run(root, "verify", "--version", "0.2.0", "--title", "chore(release): 0.2.0").returncode, 2)
 
     def test_a_longer_version_is_not_a_match(self) -> None:
         res = self.verify(self.released(version="0.2.10"), "0.2.1")

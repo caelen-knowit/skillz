@@ -2,17 +2,25 @@
 reads its settings from cz.json at the repository root. The release workflow calls it; every
 subcommand takes --root (default `.`):
 
-  release.py plan --bump auto|patch|minor|major [--entry-out FILE] [--github-output FILE]
-      prints version=X and previous=vY; --entry-out gets the new changelog entry
-  release.py prepare --version X [--previous vY] [--repo-url U]   bump the files, add the entry; no commit or tag
-  release.py verify --version X                    the version files and CHANGELOG.md hold X
+  release.py plan --bump auto|patch|minor|major [--github]
+      prints version=X and previous=vY
+  release.py prepare --version X                    bump the files, add the entry; no commit or tag
+  release.py verify (--version X | --title "chore(release): X") [--github]
+      the version files and CHANGELOG.md hold X
 
 Reasons to stop go to stderr. Exit codes: 0 ok, 10 nothing to release, 11 verify failed, 1 other.
+
+--github is for the workflow and reads GITHUB_OUTPUT, GITHUB_STEP_SUMMARY and RUNNER_TEMP from the
+environment. plan writes version= and previous= to GITHUB_OUTPUT and the release PR body to
+RUNNER_TEMP/pr-body.md; verify writes version=. When there is nothing to release or verify fails,
+the reason goes to GITHUB_STEP_SUMMARY, no version is written and the exit code is 0, so the
+workflow skips its later steps; any other error exits 1 and is in the summary too.
 See docs/contributing.md ("Releases").
 """
 import argparse
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -43,6 +51,20 @@ def cz(root: Path, *args: str, ok: tuple[int, ...] = (0,)) -> str:
     return run.stdout if run.returncode == 0 else ""
 
 
+def append(var: str, text: str) -> None:
+    """Append to the file named by the environment variable `var` (GITHUB_OUTPUT, GITHUB_STEP_SUMMARY)."""
+    with open(os.environ[var], "a") as fh:
+        fh.write(text)
+
+
+PR_INTRO = """Release {v}: the version bump and the generated changelog entry.
+
+Edit CHANGELOG.md in this PR if the entry needs changes. GitHub generates the release notes from the merged PRs.
+Merging this PR tags v{v} and publishes the GitHub release.
+
+"""
+
+
 def cmd_plan(args: argparse.Namespace) -> None:
     root = Path(args.root)
     previous = "v" + cz(root, "version", "--project").strip()
@@ -51,14 +73,13 @@ def cmd_plan(args: argparse.Namespace) -> None:
         raise Stop(f"nothing releasable since {previous}: no feat, fix, perf, refactor or breaking change", 10)
     if args.bump != "auto":  # an explicit bump sets the size; it never forces a release
         version = cz(root, "bump", "--get-next", "--increment", args.bump.upper()).strip()
-    if args.entry_out:
-        entry = cz(root, "changelog", "--dry-run", "--incremental", "--unreleased-version", f"v{version}")
-        Path(args.entry_out).write_text(entry.strip("\n") + "\n")
     lines = f"version={version}\nprevious={previous}\n"
-    sys.stdout.write(lines)
-    if args.github_output:
-        with open(args.github_output, "a") as fh:
-            fh.write(lines)
+    if not args.github:
+        sys.stdout.write(lines)
+        return
+    entry = cz(root, "changelog", "--dry-run", "--incremental", "--unreleased-version", f"v{version}")
+    (Path(os.environ["RUNNER_TEMP"]) / "pr-body.md").write_text(PR_INTRO.format(v=version) + entry.strip("\n") + "\n")
+    append("GITHUB_OUTPUT", lines)
 
 
 def cmd_prepare(args: argparse.Namespace) -> None:
@@ -78,7 +99,13 @@ def version_files(root: Path) -> dict[str, str]:
 
 
 def cmd_verify(args: argparse.Namespace) -> None:
-    root, version = Path(args.root), args.version
+    root = Path(args.root)
+    version = args.version
+    if args.title is not None:
+        m = re.fullmatch(r"chore\(release\): (\d+\.\d+\.\d+)", args.title)
+        if not m:
+            raise Stop(f"the title {args.title!r} is not 'chore(release): ' and a version like 1.2.3", 11)
+        version = m[1]
     holds = re.compile(rf"(?<![\w.]){re.escape(version)}(?![\w.])")
     problems = []
     for path, pattern in version_files(root).items():
@@ -97,23 +124,27 @@ def cmd_verify(args: argparse.Namespace) -> None:
         problems.append(f"CHANGELOG.md has no entry for {version}")
     if problems:
         raise Stop("\n".join(problems), 11)
+    if args.github:
+        append("GITHUB_OUTPUT", f"version={version}\n")
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name, func, options in (("plan", cmd_plan, ["--entry-out", "--github-output"]),
-                                ("prepare", cmd_prepare, ["--previous", "--repo-url"]),  # accepted, unused
-                                ("verify", cmd_verify, [])):
+    # name -> (function, exit code that is a normal stop under --github, its summary heading)
+    for name, func, quiet, heading in (("plan", cmd_plan, 10, "Nothing released"),
+                                       ("prepare", cmd_prepare, None, ""),
+                                       ("verify", cmd_verify, 11, "No release")):
         p = sub.add_parser(name)
-        p.set_defaults(func=func)
+        p.set_defaults(func=func, quiet=quiet, heading=heading)
         p.add_argument("--root", default=".")
-        for option in options:
-            p.add_argument(option)
-        if name == "plan":
-            p.add_argument("--bump", choices=["auto", "patch", "minor", "major"], default="auto")
-        else:
-            p.add_argument("--version", required=True)
+        if name != "prepare":
+            p.add_argument("--github", action="store_true")
+    sub.choices["plan"].add_argument("--bump", choices=["auto", "patch", "minor", "major"], default="auto")
+    sub.choices["prepare"].add_argument("--version", required=True)
+    which = sub.choices["verify"].add_mutually_exclusive_group(required=True)
+    which.add_argument("--version")
+    which.add_argument("--title")
     return parser
 
 
@@ -123,7 +154,11 @@ def main(argv: list[str] | None = None) -> int:
         args.func(args)
     except (Stop, OSError, ValueError) as exc:
         print(exc, file=sys.stderr)
-        return exc.code if isinstance(exc, Stop) else 1
+        code = exc.code if isinstance(exc, Stop) else 1
+        if getattr(args, "github", False) and "GITHUB_STEP_SUMMARY" in os.environ:
+            heading = args.heading if code == args.quiet else "Release failed"
+            append("GITHUB_STEP_SUMMARY", f"### {heading}\n{exc}\n")
+        return 0 if getattr(args, "github", False) and code == args.quiet else code
     return 0
 
 

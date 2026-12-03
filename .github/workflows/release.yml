@@ -1,6 +1,5 @@
-# Release workflow, kept here as a draft because agents may not write .github/workflows/.
-# A human moves it: git mv .github/release/release-workflow.yml.draft .github/workflows/release.yml
-# (the static tests in tests/test_release_workflow.py follow the file). See docs/contributing.md.
+# Release workflow: stage 1 opens the release PR, stage 2 tags and publishes when it merges.
+# Static tests: tests/test_release_workflow.py. See docs/contributing.md ("Releases").
 name: release
 on:
   workflow_dispatch:
@@ -40,11 +39,16 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
+      - name: Install the release dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --require-hashes -r .github/release/requirements.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - name: Plan the version
         id: plan
         run: |
           set +e
-          python3 .github/release/release.py plan --bump "$BUMP" --entry-out "$RUNNER_TEMP/entry.md" --github-output "$GITHUB_OUTPUT" > "$RUNNER_TEMP/plan.out"
+          python3 .github/release/release.py plan --bump "$BUMP" --entry-out "$RUNNER_TEMP/entry.md" --github-output "$GITHUB_OUTPUT" > "$RUNNER_TEMP/plan.out" 2>&1
           code=$?
           set -e
           cat "$RUNNER_TEMP/plan.out"
@@ -97,7 +101,7 @@ jobs:
           {
             echo "Release $VERSION: the version bump and the generated changelog entry."
             echo
-            echo "Edit CHANGELOG.md in this PR if the entry needs changes: the edited entry becomes the release notes."
+            echo "Edit CHANGELOG.md in this PR if the entry needs changes. GitHub generates the release notes from the merged PRs."
             echo "Merging this PR tags v$VERSION and publishes the GitHub release."
             echo
             cat "$RUNNER_TEMP/entry.md"
@@ -130,6 +134,11 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
+      - name: Install the release dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --require-hashes -r .github/release/requirements.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - name: Verify the merged release
         id: verify
         run: |
@@ -141,7 +150,7 @@ jobs:
           fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
           set +e
-          python3 .github/release/release.py verify --version "$V" > "$RUNNER_TEMP/verify.out"
+          python3 .github/release/release.py verify --version "$V" > "$RUNNER_TEMP/verify.out" 2>&1
           code=$?
           set -e
           cat "$RUNNER_TEMP/verify.out"
@@ -167,8 +176,7 @@ jobs:
       - name: Tag and publish the release
         if: steps.verify.outputs.stop != 'true'
         run: |
-          python3 .github/release/release.py notes --version "$V" --repo "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/notes.md"
-          gh release create "v$V" --target "$SHA" --title "v$V" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "v$V" --target "$SHA" --title "v$V" --generate-notes
           echo "### Released v$V" >> "$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
